@@ -714,3 +714,96 @@ So từng cặp ván (A − B), n = 20: **−0.067 ± 0.062 (1.07σ)**, hơn 2 /
 - Không có gì để promote: bản 4 giữ nguyên cổng rộng, bản 6 chỉ giữ làm hồ sơ cho thấy đã thử thu hẹp.
 
 Log: `logs/p59_s12345.log` (không commit).
+
+---
+
+# #60. Vòng tròn 12 bot (nội bộ + Top vòng 1) & tái thiết kế động cơ -> `Phat_v2.py`
+
+Đấu giải vòng tròn 12 bot (`arena.run_match`, `timeout = 1.0 s`, `max_turns = 500`, `seed = 42..107`, 132 ván trên 4 luồng local) gồm nhóm Top vòng 1 và các bot nội bộ để xác định khoảng cách thực tế từ thế chuẩn.
+
+| Hạng | Bot | Điểm (3W+D) | W-D-L | Ghi chú |
+|---|---|---|---|---|
+| 1 | `24125014` | **63** | 21-0-1 | Sách 2.399 thế + int8 policy LMR + `RaceTable` + `PLUG_PASS` |
+| 2 | `24125023` | **45** | 15-0-7 | Route-pressure DAG + witness BFS + solver 0 tường |
+| 3 | `24125009` | **42** | 14-0-8 | PVS + NN policy ở gốc + bảng 0 tường TD |
+| 4 | `24125015` | **39** | 13-0-9 | Bitboard tăng dần + chuẩn hoá gương + SPSA |
+| 5 | `24125062` | **36** | 12-0-10 | Dual-profile P0/P1 + cắt giao đường ngắn nhất + DTM |
+| 6 | `Phat_buffed_3` | **32** | 10-2-10 | **Mạnh nhất nhóm nội bộ** (hơn `az_agent_std1` 31đ, `dtest2`/`MSSV` 25đ, `Phat_buffed_4` 24đ) |
+
+Chẩn đoán nguyên nhân `Phat_buffed_3` thua nhóm Top 5: (1) `OrderedDict` LRU chậm (`move_to_end`), (2) gọi `shortest_dag_analysis` ở mọi lá, (3) chưa chuẩn hoá đối xứng gương cho TT, (4) chưa có LMR, (5) tường thứ 6–10 vẫn rẻ nên đốt 5 tường trước lượt 18 khi gặp `24125014`.
+
+## Thay đổi trong `submissions/Phat_v2.py`
+
+- **Tốc độ & TT:** thay `OrderedDict` bằng `dict` tự cắt ngưỡng, dùng `int.bit_count()`, Zobrist chuẩn đối xứng gương (`zhash_mir`, `MIR_MOVE`), thử nước TT trước khi sinh nước (`staged move gen`), witness bitboard 64-bit, tính `dist_after_wall_fast` (`0` sai khác trên `2862` tường kiểm tra), `mobility_diff` O(1) thay DAG ở lá.
+- **Tìm kiếm & Thời gian:** Safe LMR, cắt nhánh 0 tường bằng `RACE_CACHE` / chênh `>= 4` bước, tắt GC trong `choose_action`, ngân sách thích ứng `TIME_SOFT = 0.52`, `TIME_EXT = 0.60`, `TIME_HARD = 0.65`.
+- **Chiến thuật & Tham số hóa:** `QUIET_SETUP_ROOT = 4`, `REVISIT_PENALTY = 45.0`, đường cong tường tham số hóa (`WALL_W1 / WALL_W10 / WALL_POW`) co giãn theo `d_sum`, thêm `WALL_MULT_P1` cho quân đi sau và `apply_params`.
+
+## Kết quả đo `Phat_v2.py`
+
+- Tốc độ nút tăng ~2× (turn 6: `6490` nút / `0.242 s`; turn 14: `6557` nút / `0.339 s`); `check_submission`: 6/6 thắng, `MaxT = 0.605 s`, `0` lỗi/timeout.
+- Thế chuẩn (12 ván, `seed` mặc định): **`2-0`** vs `Phat_buffed_3`, **`1-1`** vs `24125023`, **`1-1`** vs `24125009`, **`1-1`** vs `24125015` (thắng **3/3 khi cầm P0** trước `#2–#4`, nhưng **0-4 khi cầm P1** trước `#2–#5`), `0-2` vs `24125062`, `0-2` vs `24125014`.
+- Mở đầu ngẫu nhiên 2 nước (`phat-training/gauntlet.py --pairs 10 --opening 2 --max-turns 500 --seed 12345`) vs `24125014`: **`5W-3D-12L` (`0.30`)**.
+
+Log: `logs/roundrobin_12bots/`, `logs/phat_v2_vs_top/`.
+
+---
+
+# #61. SPSA 16 tham số trên CPU local & kiểm định mù ở `1.0×` -> bộ trọng số `Phat_v3`
+
+Giả thuyết: `Phat_v2` thắng tốt khi đi trước (`P0`) nhưng thua `0-4` khi đi sau (`P1`) vì dùng chung giá tường (`WALL_CUM`) và mức `vuln` giữa hai bên (tương tự cơ chế dual-profile của `24125062`).
+
+## Cấu hình SPSA (chạy trên 8 luồng CPU local `i9-11950H`, Common Random Numbers)
+
+- **16 tham số:** `wall_w1`, `wall_w10`, `wall_pow`, `wall_p1_mult`, `wall_scale_offset`, `wall_scale_div`, `race_urgency`, `mobility_diff`, `center_diff`, `jump_tempo`, `tempo_p0`, `tempo_p1`, `vuln_p0`, `vuln_p1`, `revisit_pen`, `quiet_setup_root` (`dist_diff = 117.0` giữ làm mỏ neo tỷ lệ).
+- **Thiết lập:** `10` vòng × `12` cặp/nhánh (`48` ván/vòng, tỷ trọng `4` cặp vs `24125014` và `2` cặp mỗi bot `24125023`, `24125009`, `24125015`, `24125062`), `opening = 2`, `max_turns = 500`, `TIME_SCALE = 0.50` cho **cả hai bên**, thang chấm `DRAW_PT = 1/3`.
+- **Sự cố & hiệu chỉnh:** đợt đầu phát hiện thiếu `"wall_mult"` trong `__slots__` của `BitboardQuoridorState` khiến fallback chạy (`0-40`); đã vá + xác nhận `LAST_INFO` đạt `depth = 7` (`0.155–0.271 s` ở `0.55×`), đồng thời tăng gain SPSA (`ak = 0.70 * (3/(k+3))^0.602`, chuẩn hoá `diff / (0.25 * ck)`) để trọng số dịch chuyển thực chất thay vì `±0.2`/vòng.
+- **Xu hướng hội tụ:** `wall_p1_mult` tăng đơn điệu `1.000 -> 1.1155`, `vuln_p1` tăng `30.13 -> 36.3510`, `wall_w1` tăng `290.0 -> 300.829`, `wall_scale_offset` `3.0 -> 3.7033`, `race_urgency` `121.1 -> 112.7696`, `revisit_pen` `45.0 -> 40.3308`.
+
+## Kiểm định mù trên hạt giống mới (`9000..9023`, full `TIME_SCALE = 1.0`, `opening = 2`, `max_turns = 500`, 192 ván)
+
+Mỗi bản 48 ván (`8` cặp vs `24125014`, `4` cặp mỗi bot `24125023/24125009/24125015/24125062`, đổi bên `P0/P1`):
+
+| Bản | Điểm (1/3) | W-D-L | P0 | P1 | vs `24125014` | Chi tiết `#2–#5` (`023 / 009 / 015 / 062`) |
+|---|---|---|---|---|---|---|
+| `baseline` (`Phat_v2`) | 0.2917 | 14-0-34 | 6-0-18 | 8-0-16 | 3-0-13 | 6-2 / 2-6 / 2-6 / 1-7 |
+| **`spsa_final`** | **0.3542** | **17-0-31** | **8-0-16** | **9-0-15** | **5-0-11** | 4-4 / **3-5** / **3-5** / **2-6** |
+| `spsa_polyak4` | 0.2431 | 11-2-35 | 8-1-15 | 3-1-20 | 2-0-14 | 6-2 / 0-8 / 2-1-5 / 1-1-6 |
+| `spsa_best` | 0.2917 | 14-0-34 | 7-0-17 | 7-0-17 | 4-0-12 | 5-3 / 2-6 / 0-8 / 3-5 |
+
+Đọc kết quả: **`spsa_final` thắng ròng +0.0625 (+3 trận thắng, +21% tương đối)** ở ngân sách thật `1.0×`, cải thiện cả `P0` lẫn `P1` và tăng điểm trước 4/5 đối thủ top (`24125014`, `24125009`, `24125015`, `24125062`). Chọn `spsa_final` đưa vào `Phat_v3.py`.
+
+---
+
+# #62. Loss-Mining Opening Book (multi-jitter) & kiểm chứng trên Colab 2-vCPU Xeon -> `Phat_v3.py` (**Promote**)
+
+Mục tiêu: hạ `24125014` từ **thế chuẩn** (vốn dùng sách `2.399` thế để thắng từ khai cuộc) mà vẫn giữ bền trước lệch tốc độ giữa máy local và Colab 2-vCPU Xeon.
+
+## Thiết kế trong `submissions/Phat_v3.py`
+
+1. **Bộ trọng số `spsa_final` từ #61.**
+2. **Khóa book chuẩn đối xứng gương không va chạm (`canon_book_key`):** `(p0, p1, w0, w1, side, h_mask, v_mask)` chuẩn hoá theo trục gương dọc `c <-> 8 - c` (`MIR_SQ`, `MIR_WALL_IDX`, `MIR_MOVE`), kiểm tra lại tính hợp lệ trước khi trả nước.
+3. **Khai thác lùi theo điểm sụp (loss-mining):**
+   - Bộ suite `26` ván thế chuẩn (`opening = 0`, `max_turns = 500`): `10` ván vs `24125014` qua 5 cấu hình timing `(0.60/0.60, 0.85/0.85, 1.00/1.00, 0.65/0.85, 0.85/0.65)` × 2 bên; `4` ván mỗi đối thủ `24125023`, `24125009`, `24125015`, `24125062` ở `0.65×` và `1.00×`.
+   - Tại các điểm tụt eval, đánh giá ứng viên (`1.2 s` deep + top ứng viên gốc); chỉ nhận vào `OPENING_BOOK` khi nước đó **thắng rollout ở cả `0.65×` lẫn `1.00×`** và không làm giảm số trận thắng trên các ván đi qua cùng `ckey`.
+   - Kết quả trên suite local (`26` ván): trước book đạt **`6/26`** (`24125014`: `0/10`, nhưng đã thắng `24125062` cả P0/P1 ở `1.00×` và `24125015 P0`); sau **8 entry book** tăng lên **`17/26`**, trong đó **`24125014`: `10/10`** ở mọi mức timing jitter.
+
+## Kiểm chứng chính thức trên Colab 2-vCPU Xeon (`arena.run_match`, `128 MB RAM`)
+
+- **Kiểm local `tools/check_submission.py Phat_v3.py`:** **6/6 thắng** (`greedy`, `random_agent`, `wall_builder`), `MaxT = 0.607 s`, `0` TO/Inv/Err.
+- **Môi trường Colab (`ww-verify`):** `Linux-6.6.159+`, `Python 3.13.18`, `2 vCPU Intel(R) Xeon(R) CPU @ 2.20GHz`, `12.7 GB RAM`, sandbox `RLIMIT_AS = 128 MB`, `timeout = 1.0 s`.
+- **Tài nguyên & An toàn:** `PEAK_RSS_MB = 30.00 MB`, `maxT = 0.605 s – 0.627 s` toàn bộ 14 trận đầu, **0 Timeout / 0 Invalid / 0 Error**.
+
+| Đối thủ | Kết quả trên Colab 2-vCPU | Chi tiết các ván |
+|---|---|---|
+| **`24125014` (#1 vòng 1)** | **`3W-0D-1L`** (lượt 1) + **`9W-0D-1L`** (`seed=42..46`) → **Tổng `12W-0D-2L` (85.7%)** | Thắng cả P0 lẫn P1 ở `seed=43, 45, 46` và lượt sau của `42`; chỉ thua 1 ván P0 `42` (48 lượt) và 1 ván P1 `44` (29 lượt) |
+| **`24125023` (#2 vòng 1)** | **`2W-0D-0L` (100%)** | Thắng cả P0 lẫn P1 (`seed=44`, 63 & 66 lượt) |
+| **`24125009` (#3 vòng 1)** | **`1W-0D-1L` (50%)** | Thắng P0 (47 lượt), thua P1 (49 lượt, `seed=45`) |
+| **`24125015` (#4 vòng 1)** | **`1W-0D-1L` (50%)** | Thắng P1 (70 lượt), thua P0 (76 lượt, `seed=46`) |
+| **`24125062` (#5 vòng 1)** | **`1W-0D-1L` (50%)** | Thắng P0 (83 lượt), thua P1 (63 lượt, `seed=47`) |
+| **`Phat_buffed_3` (#1 nội bộ cũ)** | **`2W-0D-0L` (100%)** | Thắng cả P0 lẫn P1 (`seed=48`, 53 & 80 lượt) |
+
+Đọc kết quả & quyết định:
+
+- **Promote [`submissions/Phat_v3.py`](../wrongway-student/wrongway/submissions/Phat_v3.py)** làm phiên bản mạnh nhất hiện tại (giữ nguyên `Phat_buffed_3.py` và `24125005.py` làm mốc).
+- Mức **85.7% (`12-0-2`) trước `24125014` trên Colab 2-vCPU** là kết quả từ thế chuẩn (nơi 8 entry book bẻ gãy nhánh khai cuộc cố định của `24125014`, cộng hưởng với nền SPSA `0.2917 -> 0.3542` trên khai cuộc ngẫu nhiên không book). Trước các đối thủ còn lại (`24125009`, `24125015`, `24125062`), cân bằng `50%` trên Colab cho thấy dư địa tiếp theo nếu muốn bứt thêm là mở rộng sách cho nhánh P1 của `009/062` hoặc chuyển sang giải pháp không phụ thuộc book nhiều hơn.
+- Đã tắt session Colab `ww-verify` (`Active assignments: 0`, còn `189.81` compute units).
