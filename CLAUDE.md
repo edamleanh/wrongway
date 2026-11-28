@@ -12,7 +12,8 @@ projject/
 ├── wrongway-student/wrongway/ # Arena của giảng viên - KHÔNG sửa
 │   ├── arena.py  environment.py  agent_runner.py  replay.py  visualizer.py
 │   └── submissions/
-│       ├── MSSV.py            # <-- BÀI CỦA MÌNH (đổi tên thành <mã số SV>.py khi nộp)
+│       ├── az_trap.py         # <-- BÀI NỘP (= MSSV.py + mạng policy ở gốc + bẫy hai tường; chép ra submission/)
+│       ├── MSSV.py            # engine gốc v9: nơi train ghi WEIGHTS, các test/tool mặc định dùng file này
 │       ├── TEMPLATE.py  greedy.py  random_agent.py  wall_builder.py
 ├── tools/
 │   ├── tournament.py          # round-robin đổi bên, chấm điểm 3/1/0 như mùa giải
@@ -41,13 +42,15 @@ projject/
 
 Alpha-beta (negamax, đào sâu dần theo deadline) + hàm đánh giá **tra bảng** (tổng các ô: `dist[d]`, `walls[w][d]`, `lead[w][l]`, `vuln[w]`; 428 tham số). Các ô được **học bằng học tăng cường TD-leaf(λ) qua tự đấu** (`training/td_learn.py`), khởi đầu từ công thức tuyến tính cũ (trọng số tìm bằng tiến hóa, `training/evolve.py`), rồi **ghi thẳng vào khối `WEIGHTS BEGIN/END`** trong `MSSV.py` (file nộp không được đọc file ngoài). Luật mô phỏng trong bot phải khớp `environment.py` (có test). Chi tiết: skill `train-model`.
 
+**Bài nộp hiện tại là `az_trap.py`** (EXPERIMENTS #46–#49): engine MSSV v9 + mạng policy AlphaZero chỉ ở gốc (`MODEL_BLOB`, `POLICY_WEIGHT` 0.1) + bẫy hai tường (`wall_pairs`, `trap_defense`), `TIME_BUDGET` 0.8. Đo bằng 10 bot của lớp (bài vòng thử, scratchpad `gauntlet_class.py`), không chỉ bằng gauntlet ngẫu nhiên. Kiểm tra: `BOT=wrongway-student/wrongway/submissions/az_trap.py python -m unittest discover tests`.
+
 Thử nghiệm mới: copy MSSV.py thành `submissions/dev.py`, sửa, đo bằng `python training/gauntlet.py dev MSSV training/opponents/v2_trained.py --pairs 20 --workers 6` (40 ván/đối thủ, chênh < 0.1 là nhiễu), ghi kết quả vào `training/EXPERIMENTS.md`, xóa dev.py khi xong. Xem EXPERIMENTS.md trước để không thử lại cái đã bỏ.
 
 ## Ràng buộc bài nộp (bắt buộc)
 
-- **Một file** `MSSV.py` độc lập, Python 3.9+, **chỉ thư viện chuẩn**. Không import từ Arena, không đọc file, không `input()`.
+- **Một file** (`az_trap.py`, nộp dưới tên `<MSSV trưởng nhóm>.py`) độc lập, Python 3.9+, **chỉ thư viện chuẩn**. Không import từ Arena, không đọc file, không `input()`.
 - `choose_action(observation)` trả về một trong: `{"type":"move","to":[r,c]}`, `{"type":"wall","orientation":"H"|"V","row":r,"col":c}`, `{"type":"pass"}`.
-- Mỗi nước **≤ 1 s** (chấm trên Colab CPU, chậm hơn máy cá nhân → giữ ≤ ~0.5 s). Import ≤ 5 s. RAM ≤ 128 MB.
+- Mỗi nước **≤ 1 s** (chấm trên Colab CPU; log vòng thử: Colab chậm ~1.4× laptop, IPC ~0.02 s → dùng 0.8 s). Import ≤ 5 s. RAM ≤ 128 MB.
 - Timeout/lỗi/hành động sai = mất lượt. Biến toàn cục có thể mất khi agent bị restart → phải chạy được chỉ từ `observation`.
 - Tọa độ không lật khi đổi bên: luôn đọc `you["goal_row"]`.
 - `legal_walls` không có khóa `"type"` → phải tự thêm `"type": "wall"`.

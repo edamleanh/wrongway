@@ -126,7 +126,8 @@
 
 \newcommand{\code}[1]{\texttt{#1}}
 
-\title{\textbf{A Bitboard Alpha-Beta Agent with a Self-Play-Learned Evaluation for Wrongway}\\[2pt]
+\title{\textbf{A Bitboard Alpha-Beta Agent for Wrongway with a Self-Play-Learned Evaluation,}\\
+       \textbf{Two-Wall Trap Search and a Root Policy Network}\\[2pt]
        \large AI Arena project report}
 \author{Team leader: \textless Full name\textgreater{} (\textless Student ID\textgreater)\\
         Members: \textless Full name\textgreater{} (\textless Student ID\textgreater),
@@ -137,37 +138,31 @@
 \begin{document}
 \maketitle
 
-% ===== sections/00-abstract.tex =====
 \begin{abstract}
 \noindent
 Wrongway is a two-player race on a $9\times9$ board in which each player may spend up to ten
 walls to lengthen the opponent's path. The arena allows one second per move on a Colab CPU, and
-the agent must be a single pure-Python file. We built a negamax alpha-beta agent with iterative
-deepening. Its evaluation function is a sum of lookup-table entries learned by TD-leaf($\lambda$)
-self-play.
-Our main finding, which guided most design decisions, is that search depth matters more than
-evaluation detail. In a diagnostic run, a fixed depth of 8 plies won 81\% of standard-start games
-against the strongest external program we could test, versus 59\% at depth 6. We therefore made
-the engine faster: 81-bit bitboards for every breadth-first search, incremental distance updates
-after a wall, and Stockfish-style move ordering. Together these give about a 7$\times$ speed-up at
-equal depth.
-We also removed an odd/even-depth bias of about 9.5 points in the evaluation. The bias had made
-the agent change its style depending on the depth it reached.
-Self-play learning left one blind spot: walls held in reserve were undervalued against
-opponents that keep their walls. Scaling that part of the table by 1.2 raised our standard-start
-score against such bots from 0.23 to 0.50 at no measurable cost elsewhere.
-The process is logged as 45 numbered experiments covering about 100 hand-designed variants,
-about 500 evolutionary weight mutants and six learning runs. Each candidate was judged with
-paired, side-swapped games at simulated Colab speed.
-In the final evaluation the submitted version scores 0.87 over 160 standard-start games and
-0.88 over 640 random-opening games against 16 opponents. The opponents are the course sample
-bots, nine team and classmate bots, a bot from another team, an exploit bot and our own earlier
-versions.
-At simulated grading speed it scores 0.775 from the standard start against the ``Hard'' AI of
-wrongway.app, versus 0.17--0.23 for our first trained version.
+the agent must be a single pure-Python file. Our agent is a negamax alpha-beta search with
+iterative deepening on 81-bit bitboards. Its leaf evaluation is a sum of lookup-table entries
+learned by TD-leaf($\lambda$) self-play. At the root only, a small policy network trained on the
+engine's own self-play games adds a prior to every candidate move, and the move generator also
+proposes ``quiet'' walls that prepare two-wall traps.
+Three findings shaped the design.
+First, in a diagnostic run search depth mattered more than evaluation detail: a fixed depth of 8
+plies won 81\% of standard-start games against the strongest external program we could test,
+versus 59\% at depth 6. We therefore made the engine about 7$\times$ faster at equal depth and
+removed an odd/even-depth bias of about 9.5 points from the evaluation.
+Second, self-play undervalued walls held in reserve; scaling that part of the table by 1.2 fixed
+a weakness against wall-hoarding bots.
+Third, the bots of the class trial round exposed a blind spot of the move generator: it ignored
+walls that do not slow the opponent at once, so it walked into two-wall traps. Proposing such
+walls at the first two plies, together with the root policy, raised our score against the ten
+other teams' trial-round bots from 0.52 to 0.74 (80 standard-start games each, real speed).
+The process is logged as 48 numbered experiments covering more than 100 hand-designed variants,
+about 500 evolutionary weight mutants and several learning runs. Ideas that did not survive
+measurement are reported too; at this stage even a 2-second search proved no stronger than the
+0.8-second one.
 \end{abstract}
-
-% ===== sections/01-introduction.tex =====
 \section{Introduction}
 \label{sec:intro}
 
@@ -215,6 +210,10 @@ All code in the submitted file was written by our team, with the help of an AI c
   \item A reproducible evaluation protocol: paired side-swapped games, random openings plus
         standard starts, and simulated grading-machine speed. With it we judged roughly 100
         hand-designed variants and about 500 evolved mutants (\cref{sec:pipeline,sec:evaluation}).
+  \item After the class trial round: an analysis of our losses against the other teams' bots,
+        and two additions that fix the main failure, a root policy network
+        (\cref{sec:policy}) and two-wall trap candidates (\cref{sec:traps}). Against the ten
+        trial-round bots the score rose from 0.52 to 0.74 (\cref{sec:after-trial,sec:final}).
 \end{itemize}
 
 \paragraph{Roadmap.}
@@ -222,8 +221,6 @@ All code in the submitted file was written by our team, with the help of an AI c
 \Cref{sec:process} describes the development process and the AI-assisted variant pipeline
 (requirement~2). \Cref{sec:evaluation} gives the evaluation method and results (requirement~3).
 \Cref{sec:conclusion} discusses limitations and concludes.
-
-% ===== sections/02-agent.tex =====
 \section{The agent: key idea and design}
 \label{sec:agent}
 
@@ -242,18 +239,18 @@ We therefore treat the game as a classical adversarial search problem
 
 \begin{figure}[!htbp]
 \centering
-\begin{tikzpicture}[node distance=3mm and 4mm, every node/.style={font=\small},
+\begin{tikzpicture}[node distance=3mm and 3mm, every node/.style={font=\small},
   box/.style={draw, rounded corners, align=center, minimum height=9mm, fill=gray!8},
   arr/.style={-{Stealth[length=2mm]}}]
   \node[box] (obs) {Observation\\(positions, walls)};
   \node[box, right=of obs] (bb) {Bitboards\\4 move masks};
-  \node[box, right=of bb] (cand) {Root candidates\\moves + 8 walls\\+ defensive walls};
+  \node[box, right=of bb] (cand) {Root candidates\\moves, 8 walls,\\trap, defence\\+ policy prior};
   \node[box, right=of cand] (id) {Iterative deepening\\negamax $\alpha$-$\beta$\\depth $1..10$};
   \node[box, right=of id] (out) {Best move of the\\last finished depth};
   \node[box, below=6mm of id] (leaf) {Leaf: table evaluation\\(learned by TD-leaf)};
   \draw[arr] (obs) -- (bb); \draw[arr] (bb) -- (cand); \draw[arr] (cand) -- (id);
   \draw[arr] (id) -- (out); \draw[arr] (id) -- (leaf);
-  \draw[arr] (leaf.east) -| node[pos=0.25, above, font=\scriptsize]{stop at \SI{0.55}{\second}} (out.south);
+  \draw[arr] (leaf.east) -| node[pos=0.25, above, font=\scriptsize]{stop at \SI{0.8}{\second}} (out.south);
 \end{tikzpicture}
 \caption{Decision pipeline for one move. All state is rebuilt from the observation, so the agent
 keeps working if the arena restarts it.}
@@ -296,18 +293,27 @@ A node offers every legal pawn move. It also offers up to $K = 8$ walls that lie
 opponent's shortest path and actually lengthen it, ranked by $\Delta d_{\text{opp}} -
 \Delta d_{\text{own}}$. Restricting walls to the opponent's path keeps the branching factor near
 12 instead of up to 132.
-At the root only, two extra kinds of candidate are added:
+At the root and at the opponent's reply, \emph{trap walls} are added (\cref{sec:traps}).
+At the root only, further candidates are added:
 \begin{itemize}
   \item \emph{Defensive walls.} For each of the three most dangerous walls the opponent could
         place (each costing us at least two steps), we try our own wall that overlaps or crosses
         that position, so the opponent can no longer place it.
+  \item \emph{Trap-breaking walls}: up to three walls that occupy a slot of the most dangerous
+        two-wall traps the opponent could build against us (\cref{sec:traps}).
+  \item \emph{Policy walls}: up to four legal walls that the policy network rates highly but
+        the generator skipped (\cref{sec:policy}).
   \item \emph{Arena check.} Every root candidate is checked against the arena's
         \code{legal\_moves}/\code{legal\_walls} lists, so an illegal action is impossible.
 \end{itemize}
 
 \paragraph{Negamax with iterative deepening.}
-The root searches depth $1, 2, \dots, 10$ until a \SI{0.55}{\second} deadline. This leaves margin
-for the slower grading CPU and for inter-process communication. The tree checks the clock every
+The root searches depth $1, 2, \dots, 10$ until a \SI{0.8}{\second} deadline. Until the trial
+round we used \SI{0.55}{\second}, assuming a grading CPU twice as slow as our laptop. The
+trial-round grading logs showed a communication overhead of about \SI{0.02}{\second} and a CPU
+only 1.3--1.5$\times$ slower, and moves of up to \SI{0.84}{\second} were accepted without a timeout,
+so the budget was raised. The deadline is wall-clock time, so a slower CPU only lowers the depth
+reached; the overshoot past the deadline is about \SI{0.03}{\second}. The tree checks the clock every
 64 nodes and aborts with an exception. If the deadline falls in the middle of an iteration, a
 root move that has already been \emph{proved} better than the previous best (which is searched
 first) is used rather than discarded.
@@ -346,13 +352,14 @@ holds (symmetrically for $\beta$).
 \caption{Root procedure of \code{choose\_action} (simplified)}
 \label{alg:root}
 \begin{algorithmic}[1]
-\State build bitboards and distances from the observation; $T_{\text{end}} \gets \text{now} + 0.55$\,s
-\State $C \gets$ moves $\cup$ top-8 walls $\cup$ defensive walls, filtered by the arena's legal lists
+\State build bitboards and distances from the observation; $T_{\text{end}} \gets \text{now} + 0.8$\,s
+\State $C \gets$ moves $\cup$ top-8 walls $\cup$ trap walls $\cup$ defensive and trap-breaking walls
+       $\cup$ policy walls, filtered by the arena's legal lists; $\pi \gets$ policy prior
 \If{a move in $C$ reaches the goal} \Return it \EndIf
 \If{no walls left} keep only forward moves in $C$ \EndIf
 \State $b \gets C_1$
 \For{$d = 1, \dots, 10$}
-  \State score each $c \in C$ with $-\textsc{Negamax}(c, d-1)$ $+\ 0.001\cdot\text{progress}(c)$, PVS windows
+  \State score each $c \in C$ with $-\textsc{Negamax}(c, d-1) + 0.001\,\text{progress}(c) + 0.1\log\pi(c)$, PVS windows
   \If{deadline hit} use the partially searched winner if it beat $b$; \textbf{break} \EndIf
   \State $b \gets$ best move; move $b$ to the front of $C$
 \EndFor
@@ -432,26 +439,95 @@ to 1.18 with six or seven.
 Because the submission may not read files, the tables are written into the
 \code{WEIGHTS BEGIN/END} block of the source file by the training script.
 
+\subsection{Two-wall traps}
+\label{sec:traps}
+The candidate generator above only offers walls that lengthen the opponent's path \emph{now}.
+Against the trial-round bots this was the main cause of our losses
+(\cref{sec:after-trial}): an opponent first placed a wall that cost us nothing, because we had
+another path of equal length, and a few moves later closed that second path with a wall worth
+7--14 steps. Neither our search nor our own attacks ever considered the first, ``quiet'' wall.
+\begin{itemize}
+  \item \textbf{Finding traps} (\code{wall\_pairs}). For a victim with shortest path $P$, every
+        legal wall $w_1$ that blocks one of the first \code{TRAP\_STEPS}~$=3$ or the last
+        \code{TRAP\_TAIL}~$=3$ steps of $P$ is placed; on the victim's new shortest path $P_1$ we
+        try every second wall $w_2$ on the same parts of $P_1$. A pair is kept if together the
+        two walls cost the victim at least \code{TRAP\_MIN\_GAIN}~$=3$ steps and both players
+        still have a path; the three best pairs are returned. The incremental distance update of
+        \cref{sec:bitboard} makes the second wall cheap, and results are cached per position.
+        The last steps of the path were added after replays showed opponents fencing our goal row
+        early (\#48).
+  \item \textbf{Attacking.} At the root and at the opponent's reply ($\text{ply}\le1$), when the
+        side to move holds at least two walls, the first walls $w_1$ of the pairs against the
+        opponent are added to the candidates even if they lengthen nothing. The search then
+        sees the trap close one ply later.
+  \item \textbf{Defending} (\code{trap\_defense}, root only). For the pairs the opponent could
+        build against us we add up to three of our own walls that overlap or cross $w_1$
+        (breaking the whole pair) or $w_2$, if they do not lengthen our own path.
+\end{itemize}
+At equal depth the search is about 28\% slower. Against the class bots the feature was worth
++0.11 to +0.17 with the policy network (\cref{sec:after-trial}) but only +0.03 to +0.05
+without it.
+
+\subsection{Root policy network}
+\label{sec:policy}
+Our team's AlphaZero-style pipeline (\code{training/alphazero}, PyTorch, outside the submission)
+trains a policy and value network on the engine's own games. The full loop with MCTS self-play
+did not beat the plain engine (\#39--41), but the network of iteration~0 is used. That network
+was trained supervised on 2\,000 self-play games of our alpha-beta engine (0.1\,s per move,
+four random opening plies, left-right mirror augmentation), i.e.\ it imitates our own search.
+\begin{itemize}
+  \item \textbf{Inputs and shape.} The position is seen from the side to move (board rotated so
+        that it always plays towards the same row) as 651 values: eight $9\times9$ planes (both
+        pawns, horizontal and vertical walls, both distance-to-goal maps, both goal rows) plus
+        both wall counts and the remaining-turn fraction. They feed a $651\to256\to128$
+        multilayer perceptron and a 210-way policy head (81 cells, 128 walls, pass).
+  \item \textbf{Inference.} The weights are stored in the file as a compressed float16 block
+        and evaluated in pure Python, once per move and only at the root. A forward pass takes a
+        few milliseconds; per leaf it would be far too slow, so the tree keeps the table
+        evaluation.
+  \item \textbf{Use.} Each root candidate $c$ receives $0.1\log\pi(c)$ (floored at
+        $\log\pi = -6$, i.e.\ at most 0.6 points, less than half a step) added to its search
+        score; root moves are ordered by $\pi$; and up to four legal walls with high $\pi$ that
+        the generator skipped are added as candidates. A larger weight (0.25--0.5) was clearly
+        worse (\#41). The value head is not used.
+\end{itemize}
+The engine part of the file is identical to the v9 engine plus the traps; with the network
+switched off it plays the same moves as v9 with traps.
+
+\paragraph{What the network learned from.}
+The network was trained on 18--19 November, before the other teams' trial-round bots and logs
+were released (23 November), and the training code reads no games except our engine's own. We
+also checked its behaviour. On 60 fresh self-play games of the teacher engine (new seeds, same
+opening randomisation) the network's top move equals the teacher's move in 46\% of positions
+(75\% within its top three; a uniform guess over the $\approx90$ legal actions gives about 1\%).
+We then replayed the 110 trial-round games and took the 2\,004 positions of the ten other teams in
+which the team's actual move differed from our teacher's choice. There the network's top move
+sided with our teacher in 34\% of the positions and with the other team's move in 21\%. It did
+not side with the two top-ranked bots (about 25\% each way). The only bot it followed more often
+was one team's pawn moves (126 of its 129 matches were pawn steps, where several shortest paths
+tie), not its walls.
+
 \subsection{Robustness}
 \begin{itemize}
   \item The whole body of \code{choose\_action} is wrapped in \code{try/except}. Any failure
         returns the legal move with the smallest arena-provided distance, never an exception.
   \item No global state is required.
-  \item Peak memory is 4--6\,MB.
-  \item The longest move measured through the arena is \SI{0.563}{\second} on our laptop, with
-        a \SI{0.55}{\second} budget.
+  \item The file is 514\,KB, most of it the embedded network. Import takes \SI{0.09}{\second}
+        and the peak memory of the whole Python process is 36\,MB (limit 128\,MB).
+  \item The longest move measured through the arena is \SI{0.828}{\second} on our laptop, with
+        a \SI{0.8}{\second} budget, and no timeout occurred in more than 600 games against the
+        class bots.
 \end{itemize}
-
-% ===== sections/03-development.tex =====
 \section{Development process}
 \label{sec:process}
 
-Development was organised as a sequence of numbered experiments (\#1--\#45) recorded in an
+Development was organised as a sequence of numbered experiments (\#1--\#48) recorded in an
 experiment log (\code{training/EXPERIMENTS.md}). Each entry records the hypothesis, the variants,
 the measured numbers and the decision. Rejected ideas are logged too, so they are not retried.
 \Cref{tab:versions} lists the versions that were adopted. Scores are
 $(\text{wins} + \tfrac12\text{draws})/\text{games}$; ``Colab speed'' means the search budget was
-halved to simulate the slower grading CPU (\cref{sec:protocol}).
+reduced to simulate the slower grading CPU (\cref{sec:protocol}); ``class bots'' are the ten other
+teams' trial-round submissions (\cref{sec:after-trial}).
 
 \begin{table}[!htbp]
 \centering\small
@@ -469,8 +545,9 @@ v4 (\#15--16) & vulnerability feature $u$; defensive walls at the root & 0.52 vs
 v5 (\#19--22) & bitboard BFS ($2.05\times$, same moves); partial iterations; move ordering ($1.3\times$); progress tie-break & H2H 0.60 (160 games, Colab speed); vs Hard standard start $0.35\to0.47$ \\
 v6 (\#23, \#26--27) & lead/reserve term (keep walls when ahead); vulnerability over 8 steps; rush rule & H2H 0.69--0.70 (reserve); exploit bot ``funnel'' 0 wins in 80 \\
 v7 (\#31--34) & symmetric evaluation + tempo; depth cap $6\to10$; incremental distances ($2.6\times$) & Hard standard start 0.75, random 0.76; H2H 0.625 (160 games) \\
-v8 (\#37) & evaluation rewritten as 428-entry tables, refined by TD-leaf($\lambda$) & H2H 0.49 (200 games); Hard 0.76 (200) / 0.74 (240) \\
-\textbf{v9 (\#44--45)} & \textbf{held walls valued $1.2\times$ higher in the wall table} & vs wall-hoarding bots $0.23\to0.50$ (40 games); Hard standard start 0.775 (80); H2H 0.455 (160) --- \textbf{submitted} \\
+v8 (\#37) & evaluation rewritten as 428-entry tables, refined by TD-leaf($\lambda$) & H2H 0.49 (200 games); Hard 0.76 (200) / 0.74 (240); trial-round entry: 4th of 11 \\
+v9 (\#44--45) & held walls valued $1.2\times$ higher in the wall table & vs wall-hoarding bots $0.23\to0.50$ (40 games); Hard standard start 0.775 (80); H2H 0.455 (160); class bots 0.519 (80, \SI{0.8}{\second}) \\
+\textbf{v10 (\#46--48)} & \textbf{v9 engine + root policy network + two-wall traps; budget \SI{0.8}{\second}} & class bots $0.519\to\mathbf{0.738}$ (80 games); policy alone 0.572 (160) --- \textbf{submitted} \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -537,16 +614,65 @@ The results for $s = 1.0 / 1.2 / 1.4$:
 $s=1.4$ only exploits one style, at a cost against Hard. $s=1.2$ fixes the weakness without a
 measurable loss elsewhere (0.966 vs 0.969 against eight other bots), so it was adopted.
 
+\subsection{After the trial round (\#46--\#48)}
+\label{sec:after-trial}
+The instructor ran a trial round on the grading machine and then published every team's
+submission and the grading logs. Our entry (v8, \SI{0.55}{\second}) finished 4th of 11 with
+12 wins and 8 losses. From then on every candidate was measured against the ten other teams'
+bots (``class bots''): standard start, both sides, every bot with its own time budget, four
+repetitions, i.e.\ 80 games per candidate (\cref{sec:protocol}).
+
+\paragraph{Why we lost.} We replayed 13 lost games of v9 and of v9 with the policy network and
+rebuilt the positions before each mistake. Two failure modes explained almost all of them:
+\begin{enumerate}
+  \item \emph{Two-wall traps.} In 11 of the 13 games an opponent wall cost us at least four
+        steps, in 8 of them right after an opponent wall that had cost us nothing. A depth-8
+        search of our own still rated the position $+6$ before the trap and $-12.6$ one move
+        later: the quiet first wall was never generated, so no depth could see the trap.
+  \item \emph{Hoarding walls.} With 6--8 walls left and several equally short opponent paths,
+        no single wall slowed the opponent, yet the table still credited about 2.4 points per
+        held wall. The agent rated a race it was losing by seven steps as $+16$.
+\end{enumerate}
+
+\paragraph{Changes and measurements} (80 class-bot games each unless stated, \SI{0.8}{\second}):
+\begin{itemize}
+  \item \textbf{Root policy network} (\#46, \cref{sec:policy}): v9 0.519 $\to$ 0.572
+        (160 games). It helped mainly as first player.
+  \item \textbf{Two-wall traps} (\#47, \cref{sec:traps}): with the policy network
+        0.572 $\to$ 0.678 (160 games each, about two standard errors; as second player
+        0.38 $\to$ 0.54). Without the network only 0.519 $\to$ 0.569. The two additions work
+        together: the search finds the traps, and the network prefers sensible moves among the
+        many candidates of nearly equal score.
+  \item \textbf{Trap search on the last steps of the path} (\#48): 0.738. Replays against
+        24125085 showed it fencing our goal row with two walls that cost nothing, then closing it
+        ($+4$, $+4$); those walls lie at the end of the path, outside the first three steps.
+  \item \textbf{Capping the value of held walls} at the opponent's remaining distance, against
+        failure mode~2 (\#47): clearly harmful (0.362--0.519), because at the start ten walls
+        exceed the opponent's eight steps, so the agent threw away its ninth and tenth walls.
+        Rejected; failure mode~2 is still open.
+\end{itemize}
+
+\paragraph{How noisy are standard-start results?} Both agents are almost deterministic from the
+standard start, so a pair of bots produces about one game per side, varied only by timing. A
+small change reshuffles many of these games at once: a variant can win or lose all four
+repetitions against one opponent on one side while its total barely moves. The real uncertainty
+of an 80-game result is therefore about $\pm0.1$, not $\pm0.055$. For the last experiments we
+added a ``multi-branch'' test: each class bot is also run at 0.8 and 0.6 times its own time
+budget, which gives 30 opponents and 60 different game lines (\cref{sec:protocol}). On it the
+submitted version scores 0.708. The same agent with \SI{2}{\second} per move, about one ply
+deeper, scores 0.692, so at this stage a deeper search alone does not help.
+
 \subsection{Rejected ideas}
 \Cref{tab:rejected} lists the main rejected ideas. A recurring lesson: optimising against a single
 opponent, or training at a shallower depth than the agent plays at, gives weights that do not
 transfer.
 
 \begin{table}[!htbp]
-\centering\small
+\centering\footnotesize
 \caption{Main rejected ideas (all measured with the protocol of \cref{sec:protocol}).}
 \label{tab:rejected}
-\begin{tabularx}{\linewidth}{@{}l X X@{}}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.36\linewidth}
+  >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
 \toprule
 Idea (exp.) & Result & Reason \\
 \midrule
@@ -561,11 +687,12 @@ Heavy-wall extensions (\#30, \#33) & 0.33--0.38 vs previous & uneven depth \\
 Re-evolution after v7 (\#35) & 1 of 14 generations accepted; H2H 0.47 & weights already at a local optimum \\
 TD at depth 2--3 (\#36) & H2H 0.34 & depth mismatch between training and play \\
 TD ``stance'' tables, +202 params (\#38) & H2H 0.44 (120 games) & no gain, 4--5\% slower \\
-AlphaZero-style policy/value nets (\#39--41) & best 0.49 vs MSSV (60 games) & too little self-play data in a pure-Python budget \\
+Full AlphaZero loop: MCTS self-play iterations, value net (\#39--41) & best 0.49 vs MSSV (60 games); value net harmful & too little self-play data; the supervised iteration-0 policy is used instead (\cref{sec:policy}) \\
 Shared wall-effect cache (\#42) & identical moves, same speed & cache hit rate only 29\% \\
 Keep TT and caches across moves (\#43) & average depth 6.36 vs 6.59 & the last iteration dominates the time \\
 Opening book from deep search (\#44) & depth 7--8 still loses the same opening & problem is evaluation, not depth \\
 Wall scale $s=1.4$ (\#45) & 0.625 vs Hard, H2H 0.395 & exploits one style only \\
+Cap on held-wall value (\#47) & 0.362--0.519 vs class bots & throws walls away early \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -608,15 +735,14 @@ and the team can explain it. The pipeline was:
 
 \paragraph{Scale.}
 \begin{itemize}
-  \item 45 logged experiments containing about 100 hand-designed variants.
+  \item 51 logged experiments containing more than 100 hand-designed variants.
   \item Five evolution runs: 86 generations of 6 mutants, i.e.\ about 500 weight vectors, each
         judged on several dozen games.
   \item Three TD-leaf runs (14\,400, 4\,000 and 4\,000 self-play games).
-  \item Three AlphaZero-style runs.
+  \item Four AlphaZero-style runs.
+  \item After the trial round: about 2\,000 games against the class bots.
 \end{itemize}
 In total the agent played tens of thousands of games during development.
-
-% ===== sections/04-evaluation.tex =====
 \section{Evaluation method and results}
 \label{sec:evaluation}
 
@@ -632,10 +758,19 @@ played twice with the sides swapped, so neither agent profits from moving first.
   \item \textbf{Standard start.} Seasons are played only from the standard position, so every
         candidate is also tested there. This catches fixed losing lines that random openings
         hide.
-  \item \textbf{Simulated grading speed.} Our laptop (Intel i5-11400H) is about $2\times$ faster
-        than a Colab CPU. ``Colab speed'' therefore runs our agent with a
-        \SI{0.275}{\second} budget instead of \SI{0.55}{\second}. Opponents keep their own time,
-        which makes the test pessimistic for us.
+  \item \textbf{Simulated grading speed.} Until the trial round we assumed our laptop (Intel
+        i5-11400H) to be about $2\times$ faster than a Colab CPU, and ``Colab speed'' ran our
+        agent with a \SI{0.275}{\second} budget instead of \SI{0.55}{\second}, opponents keeping
+        their own time (pessimistic for us). Replaying our trial-round entry on the 618 positions
+        of the grading logs matched its logged moves best (95--96\%) at 0.35--\SI{0.45}{\second},
+        so Colab is only about 1.3--1.5$\times$ slower. Later tests use real speed, and the
+        Hard AI test uses $0.8/1.4 = \SI{0.57}{\second}$.
+  \item \textbf{Class bots} (from \#46). The ten other teams' trial-round submissions, each with
+        its own budget, standard start, both sides, four repetitions: 80 games per candidate,
+        through the arena's own process runner with the \SI{1}{\second} limit.
+  \item \textbf{Multi-branch test} (last experiments). Each class bot is also run at 0.8 and 0.6 times its
+        own budget (as on a faster or slower grader). This gives 30 opponents and 60 standard-start
+        games whose lines differ, so one lucky or unlucky deterministic line weighs less.
   \item \textbf{Noise.} The standard error of a score $s$ over $n$ games is
         $\sqrt{s(1-s)/n}\le 0.5/\sqrt{n}$: about $\pm0.08$ for 40 games and $\pm0.04$ for 160.
         Differences below about one standard error were treated as noise, and important
@@ -647,6 +782,10 @@ played twice with the sides swapped, so neither agent profits from moving first.
 \subsection{Opponents}
 \label{sec:opponents}
 \begin{itemize}
+  \item \textbf{The ten other teams' trial-round bots}, published by the instructor after the
+        trial round (24125001, 24125009, 24125011, 24125014, 24125015, 24125023, 23125054,
+        24125062, 24125076, 24125085). They were used only as opponents and not modified, apart
+        from the time-budget constants in the multi-branch test.
   \item \textbf{Course sample bots:} \code{greedy}, \code{random\_agent}, \code{wall\_builder}.
   \item \textbf{Bots shared in our arena by team members and classmates:}
         \code{agent}, \code{HuynhDuy\_test2}, \code{Phat\_test1}, \code{Chubee},
@@ -669,13 +808,70 @@ played twice with the sides swapped, so neither agent profits from moving first.
 \end{itemize}
 
 \subsection{Results of the submitted version}
-\Cref{tab:final} gives the final evaluation of the submitted file (v9) against 16 opponents:
-160 standard-start games at real speed and 640 random-opening games at Colab speed.
+\label{sec:final}
+\Cref{tab:class} compares the submitted version (v10) with the v9 engine and with v9 plus the
+policy network alone against the ten class bots.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Score against the ten other teams' trial-round bots: standard start, \SI{0.8}{\second}
+per move for our agent, each bot with its own budget, both sides $\times$ 4 repetitions
+(v9 + policy: $\times$ 8). Last rows: by side, and the multi-branch test (60 games).}
+\label{tab:class}
+\begin{tabular}{@{}l rrr@{}}
+\toprule
+Opponent & v9 & v9 + policy & \textbf{v10 (submitted)} \\
+\midrule
+24125001 & 0.88 & 0.38 & 0.56 \\
+24125009 & 0.00 & 0.56 & 0.75 \\
+24125011 & 1.00 & 0.97 & 1.00 \\
+24125014 (trial winner) & 0.00 & 0.50 & 0.50 \\
+24125015 & 0.00 & 0.62 & 0.62 \\
+24125023 & 0.50 & 0.56 & 0.75 \\
+23125054 & 0.94 & 0.94 & 0.94 \\
+24125062 & 0.25 & 0.50 & 1.00 \\
+24125076 & 1.00 & 0.50 & 1.00 \\
+24125085 & 0.62 & 0.19 & 0.25 \\
+\midrule
+Total (W-D-L) & 0.519 (41-1-38) & 0.572 (90-3-67) & \textbf{0.738} (56-6-18) \\
+First / second player & 0.65 / 0.39 & 0.76 / 0.38 & 0.90 / 0.57 \\
+Multi-branch test (60) & -- & -- & 0.708 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Against the Hard AI of wrongway.app at simulated grading speed the submitted version scores
+0.81 (65 wins in 80 games; 31/40 as first and 34/40 as second player), the same as v9 at the
+same speed (\cref{tab:external}). The gains against the class bots therefore cost nothing
+against Hard.
+
+\paragraph{Observations on the submitted version.}
+\begin{itemize}
+  \item Against the class bots it gains most against the strongest teams' bots (24125009,
+        24125014, 24125015, 24125062), where v9 scored 0--0.25, and is never clearly worse than
+        the version with the policy alone.
+  \item Its remaining weaknesses are 24125085 (0.25: four losses and four draws) and the
+        second-player games against 24125014 and 24125001, which are decided in the end game with
+        one or two walls left on each side.
+  \item It is strong as first player (0.90) and weaker as second player (0.57).
+  \item The rare draws (42 of the 1\,920 class-bot games we ran for all versions) are reached by
+        the 500-turn limit. In every drawn game we replayed (four, against 24125085 and 24125023,
+        all with our agent as second player) it was 9--11 steps behind
+        in the race but still held 3 walls, and the opponent, 2--6 steps from its goal, moved back
+        and forth instead of running into them. A draw is therefore a point saved, not lost, so
+        we did not add a ``contempt'' term that would make the agent avoid draws.
+  \item No timeout, error or illegal action occurred in any game.
+\end{itemize}
+
+\subsection{Results of the v9 engine before the trial round}
+\Cref{tab:final} gives the evaluation of the v9 engine, before the policy network and the traps
+were added, against 16 opponents: 160 standard-start games at real speed and 640
+random-opening games at Colab speed.
 \Cref{tab:external} gives the results against the external programs.
 
 \begin{table}[!htbp]
 \centering\small
-\caption{Final evaluation of the submitted agent (v9). W/D/L from our point of view; score
+\caption{Evaluation of the v9 engine before the trial round. W/D/L from our point of view; score
 $=(W+D/2)/n$. Standard start: 5 side-swapped pairs at \SI{0.55}{\second}/move. Random openings:
 20 pairs (seed 2026) at simulated Colab speed (\SI{0.275}{\second}/move).}
 \label{tab:final}
@@ -709,16 +905,19 @@ Total & 137 & 3 & 20 & 0.87 & 550 & 25 & 65 & 0.88 \\
 
 \begin{table}[!htbp]
 \centering\small
-\caption{Results against external programs. Hard, 80 games: submitted version (v9), standard
-start, Colab speed. Hard, 200/240 games: v8 (\#37). gorisanson MCTS: measured with v4 at
-\SI{0.55}{\second}/move.}
+\caption{Results against external programs. Hard, first two rows: submitted version (v10) and
+v9 at \SI{0.57}{\second}/move ($=0.8/1.4$, grading speed as measured in the trial round). Next
+rows: v9 and v8 at the earlier ``Colab speed'' (\SI{0.275}{\second}). gorisanson MCTS: measured
+with v4 at \SI{0.55}{\second}/move.}
 \label{tab:external}
 \begin{tabular}{@{}l l r r@{}}
 \toprule
 Opponent & Setting & Games & Score \\
 \midrule
-wrongway.app Hard (v9) & standard start, Colab speed & 80 & 0.775 \\
-wrongway.app Hard (v8) & standard start / random, Colab speed & 200 / 240 & 0.76 / 0.74 \\
+\textbf{Hard, v10 (submitted)} & standard start, \SI{0.57}{\second} & 80 & \textbf{0.81} \\
+Hard, v9 & standard start, \SI{0.57}{\second} & 80 & 0.81 \\
+Hard, v9 & standard start, \SI{0.275}{\second} & 80 & 0.775 \\
+Hard, v8 & standard / random, \SI{0.275}{\second} & 200 / 240 & 0.76 / 0.74 \\
 gorisanson MCTS Novice & random openings / standard start & 40 / 40 & 0.97 / 0.95 \\
 gorisanson MCTS Average & random openings & 20 & 0.65 \\
 gorisanson MCTS Strong & standard start & 2 & 2 wins \\
@@ -726,7 +925,7 @@ gorisanson MCTS Strong & standard start & 2 & 2 wins \\
 \end{tabular}
 \end{table}
 
-\paragraph{Observations.}
+\paragraph{Observations on the v9 engine.}
 \begin{itemize}
   \item Against 11 of the 16 opponents in \cref{tab:final} the agent scores at least 0.90 in
         both settings, including the other team's \code{mcts\_agent}. Against the course sample
@@ -746,66 +945,73 @@ gorisanson MCTS Strong & standard start & 2 & 2 wins \\
         longest single move measured through the arena is \SI{0.578}{\second} for a
         \SI{0.55}{\second} budget.
 \end{itemize}
-
-% ===== sections/05-conclusion.tex =====
 \section{Discussion, limitations and conclusion}
 \label{sec:conclusion}
 
 \paragraph{What worked.}
-The measurable gains came from three sources:
+The measurable gains came from four sources:
 \begin{itemize}
   \item searching deeper per second: bitboards, incremental distances, move ordering;
   \item removing a systematic bias from the evaluation;
   \item a few targeted rules found by reading replays: the progress tie-break, the rush rule
-        and defensive walls.
+        and defensive walls;
+  \item after the trial round, \emph{widening what the search considers}: quiet walls that
+        prepare two-wall traps, together with a root policy network learned from our own games.
 \end{itemize}
 Each of these fixed a concrete, reproducible failure. Learning the evaluation with TD-leaf gave
 an interpretable evaluation of equal strength rather than a stronger one. Under this search
 regime, adding more static information to the evaluation did not change results (\#35, \#37,
 \#38).
-Pure self-play has a blind spot: the agent only learns how much a held wall is worth against
-itself. Testing against bots with a different style (\#44--45) exposed this, and a one-parameter
-correction fixed it.
+Pure self-play has blind spots: the agent only learns how much a held wall is worth against
+itself (\#44--45), and an engine that never plays quiet walls never learns to fear them
+(\#47). Both were exposed only by opponents of a different style.
+
+\paragraph{Depth versus candidates.}
+Early in the project depth was the bottleneck: fixed depth 8 beat Hard 0.81 against 0.59 at
+depth 6 (\#29). At the end it no longer was: against the class bots a \SI{2}{\second} search,
+about one ply deeper, scored the same as \SI{0.8}{\second} (0.692 vs 0.708). Once the engine
+was fast, the limiting factor
+became \emph{which} moves the search looks at: a trap whose first wall is never generated stays
+invisible at any depth.
 
 \paragraph{Limitations and threats to validity.}
 \begin{itemize}
-  \item \emph{Grading speed is simulated.} The instructor confirmed that grading runs on a free
-        Colab CPU and that the one-second limit includes inter-process communication. We assume
-        that machine is about $2\times$ slower than our laptop (Intel i5-11400H); this ratio has
-        not been measured on Colab itself. Most tests slow down only our agent, which is
-        pessimistic for us; the key standard-start tests slow down both agents.
-  \item \emph{Noise.} With 40 games the standard error of a score is about 0.08, and several
-        decisions rest on differences of 0.05--0.10. Where possible we repeated runs on a second
-        seed and pooled 160--240 games.
-  \item \emph{Standard start is nearly deterministic.} Two deterministic agents produce only two
-        distinct standard-start games, varied only by timing. A fixed losing line could
-        therefore exist against an unseen opponent even though random-opening results are good.
-  \item \emph{Horizon effect.} The agent still sometimes delays when one wall would hurt it
-        badly. Defensive walls cover single-wall traps only, and only at the root.
-  \item \emph{Opponent pool.} The pool contains our own earlier versions, so it may favour
-        styles similar to ours. External programs (Hard, gorisanson's MCTS) reduce but do not
-        remove this bias.
+  \item \emph{Grading speed.} The trial-round logs let us estimate the grader at 1.3--1.5$\times$
+        slower than our laptop, with about \SI{0.02}{\second} of communication overhead. With a
+        \SI{0.8}{\second} wall-clock budget the longest move is about \SI{0.83}{\second} on the
+        laptop; we expect at most about \SI{0.9}{\second} on the grader, which is within the
+        limit but with less margin than before.
+  \item \emph{Noise.} From the standard start a pair of nearly deterministic bots plays about one
+        game per side, and a small change reshuffles many games at once. Our 80-game class-bot
+        results therefore carry an uncertainty of about $\pm0.1$; the main decisions (policy plus
+        traps) rest on differences of 0.1--0.2, each confirmed by a second
+        independent run.
+  \item \emph{Opponent pool.} The season will be played against the teams' \emph{final} bots,
+        which will differ from their trial-round versions. Our improvements target general
+        failure modes (traps, quiet walls) rather than particular opponents, and we did not
+        build anything that recognises a specific bot.
+  \item \emph{Known weaknesses.} The agent is weaker as second player (0.57 against the class
+        bots), still over-values held walls when no wall can slow the opponent (failure mode~2
+        of \cref{sec:after-trial}). Trap search covers pairs of walls only; fences of three or more walls can still surprise
+        it.
 \end{itemize}
 
 \paragraph{Conclusion.}
 Our answer to the research question: under a one-second pure-Python budget, the strongest
-design we found was a fast, well-ordered alpha-beta search with a symmetric evaluation that is
-cheap enough to keep depth high, plus testing against opponents of other styles. The submitted
-agent scores 0.87 from the standard start and 0.88 with random openings against 16 opponents,
-and 0.775 from the standard start against wrongway.app's Hard AI at simulated grading speed. Its
-main known weakness is still the standard start against wall-hoarding bots, where the result
-depends on timing.
-Depth~8 would win 0.81 against Hard, but two further speed-up attempts (\#42--43) gave no gain,
-and a parallel search is not worthwhile on the single physical core of a free Colab CPU. The most
-promising future work is therefore to learn the evaluation against a diverse pool of opponents
-rather than by self-play alone.
-
+design we found was a fast, well-ordered alpha-beta search with a cheap symmetric evaluation,
+whose candidate moves include quiet trap walls and are ranked at the root by a small policy
+network trained on the engine's own games. Choosing among versions reliably required opponents
+of other styles and, at the end, the other teams' trial-round bots run at several speeds. The
+submitted agent scores 0.738 against the ten other teams' trial-round bots (v9: 0.519) and
+0.81 from the standard start against wrongway.app's Hard AI at grading speed (v9: also 0.81). The most
+promising future work is to learn the evaluation, and to train the policy, against a diverse
+pool of opponents rather than by self-play alone, and to handle the end game with one or two
+walls left, where most of our remaining losses are decided.
 
 \bibliographystyle{plainnat}
 \bibliography{refs}
 
 \appendix
-% ===== sections/99-appendix.tex =====
 \section{Reproducing the results}
 \label{app:repro}
 All commands run from the project root. The arena code is the instructor's, unmodified.
@@ -817,7 +1023,16 @@ All commands run from the project root. The arena code is the instructor's, unmo
         \code{python training/gauntlet.py <bot> <opponents...>}\\
         \code{\ \ \ \ --pairs 20 --workers 6 --seed 2026}\\
         add \code{--opening 0} for the standard start.
-  \item Simulated grading speed: a copy of the agent with \code{TIME\_BUDGET = 0.275}.
+  \item Simulated grading speed before the trial round: a copy of the agent with
+        \code{TIME\_BUDGET = 0.275}.
+  \item Class bots (\cref{tab:class}), with the environment variable \code{CLASS\_BOTS} set to
+        the folder of the trial-round files:\\
+        \code{python tools/class\_gauntlet.py az\_trap,MSSV}\\
+        \code{\ \ \ \ --reps 4}\\
+        multi-branch test: add \code{--scales 1,0.8,0.6 --reps 1}.
+  \item The submitted file is \code{submissions/az\_trap.py}. Its policy network is trained
+        with the pipeline in \code{training/alphazero} (see the \code{README.md} there) and
+        embedded into the file by phase~6 of that pipeline.
   \item Training: \code{training/evolve.py} (evolution of the linear evaluation),
         \code{training/td\_learn.py} (TD-leaf($\lambda$) on the tables; writes the
         \code{WEIGHTS} block).
@@ -830,10 +1045,13 @@ All commands run from the project root. The arena code is the instructor's, unmo
         reviewed all submitted code and can explain every part of it.
   \item No code from other students or from third-party programs is included in the
         submission.
+  \item After the trial round the instructor published all teams' trial submissions. We used
+        them as test opponents (unmodified, except the time constants in the multi-branch test)
+        and analysed the games we lost against them. The two-wall trap search goes back to our
+        own experiment \#25 and was re-implemented after analysing those lost games.
   \item The wrongway.app Hard AI was run only offline, for private testing, with the permission
         of its author; its code is not distributed with this work.
   \item The MCTS program of \citet{gorisanson} (MIT licence) was used only as a test opponent.
 \end{itemize}
-
 
 \end{document}

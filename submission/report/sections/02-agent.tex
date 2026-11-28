@@ -16,18 +16,18 @@ We therefore treat the game as a classical adversarial search problem
 
 \begin{figure}[!htbp]
 \centering
-\begin{tikzpicture}[node distance=3mm and 4mm, every node/.style={font=\small},
+\begin{tikzpicture}[node distance=3mm and 3mm, every node/.style={font=\small},
   box/.style={draw, rounded corners, align=center, minimum height=9mm, fill=gray!8},
   arr/.style={-{Stealth[length=2mm]}}]
   \node[box] (obs) {Observation\\(positions, walls)};
   \node[box, right=of obs] (bb) {Bitboards\\4 move masks};
-  \node[box, right=of bb] (cand) {Root candidates\\moves + 8 walls\\+ defensive walls};
+  \node[box, right=of bb] (cand) {Root candidates\\moves, 8 walls,\\trap, defence\\+ policy prior};
   \node[box, right=of cand] (id) {Iterative deepening\\negamax $\alpha$-$\beta$\\depth $1..10$};
   \node[box, right=of id] (out) {Best move of the\\last finished depth};
   \node[box, below=6mm of id] (leaf) {Leaf: table evaluation\\(learned by TD-leaf)};
   \draw[arr] (obs) -- (bb); \draw[arr] (bb) -- (cand); \draw[arr] (cand) -- (id);
   \draw[arr] (id) -- (out); \draw[arr] (id) -- (leaf);
-  \draw[arr] (leaf.east) -| node[pos=0.25, above, font=\scriptsize]{stop at \SI{0.55}{\second}} (out.south);
+  \draw[arr] (leaf.east) -| node[pos=0.25, above, font=\scriptsize]{stop at \SI{0.8}{\second}} (out.south);
 \end{tikzpicture}
 \caption{Decision pipeline for one move. All state is rebuilt from the observation, so the agent
 keeps working if the arena restarts it.}
@@ -70,18 +70,27 @@ A node offers every legal pawn move. It also offers up to $K = 8$ walls that lie
 opponent's shortest path and actually lengthen it, ranked by $\Delta d_{\text{opp}} -
 \Delta d_{\text{own}}$. Restricting walls to the opponent's path keeps the branching factor near
 12 instead of up to 132.
-At the root only, two extra kinds of candidate are added:
+At the root and at the opponent's reply, \emph{trap walls} are added (\cref{sec:traps}).
+At the root only, further candidates are added:
 \begin{itemize}
   \item \emph{Defensive walls.} For each of the three most dangerous walls the opponent could
         place (each costing us at least two steps), we try our own wall that overlaps or crosses
         that position, so the opponent can no longer place it.
+  \item \emph{Trap-breaking walls}: up to three walls that occupy a slot of the most dangerous
+        two-wall traps the opponent could build against us (\cref{sec:traps}).
+  \item \emph{Policy walls}: up to four legal walls that the policy network rates highly but
+        the generator skipped (\cref{sec:policy}).
   \item \emph{Arena check.} Every root candidate is checked against the arena's
         \code{legal\_moves}/\code{legal\_walls} lists, so an illegal action is impossible.
 \end{itemize}
 
 \paragraph{Negamax with iterative deepening.}
-The root searches depth $1, 2, \dots, 10$ until a \SI{0.55}{\second} deadline. This leaves margin
-for the slower grading CPU and for inter-process communication. The tree checks the clock every
+The root searches depth $1, 2, \dots, 10$ until a \SI{0.8}{\second} deadline. Until the trial
+round we used \SI{0.55}{\second}, assuming a grading CPU twice as slow as our laptop. The
+trial-round grading logs showed a communication overhead of about \SI{0.02}{\second} and a CPU
+only 1.3--1.5$\times$ slower, and moves of up to \SI{0.84}{\second} were accepted without a timeout,
+so the budget was raised. The deadline is wall-clock time, so a slower CPU only lowers the depth
+reached; the overshoot past the deadline is about \SI{0.03}{\second}. The tree checks the clock every
 64 nodes and aborts with an exception. If the deadline falls in the middle of an iteration, a
 root move that has already been \emph{proved} better than the previous best (which is searched
 first) is used rather than discarded.
@@ -120,13 +129,14 @@ holds (symmetrically for $\beta$).
 \caption{Root procedure of \code{choose\_action} (simplified)}
 \label{alg:root}
 \begin{algorithmic}[1]
-\State build bitboards and distances from the observation; $T_{\text{end}} \gets \text{now} + 0.55$\,s
-\State $C \gets$ moves $\cup$ top-8 walls $\cup$ defensive walls, filtered by the arena's legal lists
+\State build bitboards and distances from the observation; $T_{\text{end}} \gets \text{now} + 0.8$\,s
+\State $C \gets$ moves $\cup$ top-8 walls $\cup$ trap walls $\cup$ defensive and trap-breaking walls
+       $\cup$ policy walls, filtered by the arena's legal lists; $\pi \gets$ policy prior
 \If{a move in $C$ reaches the goal} \Return it \EndIf
 \If{no walls left} keep only forward moves in $C$ \EndIf
 \State $b \gets C_1$
 \For{$d = 1, \dots, 10$}
-  \State score each $c \in C$ with $-\textsc{Negamax}(c, d-1)$ $+\ 0.001\cdot\text{progress}(c)$, PVS windows
+  \State score each $c \in C$ with $-\textsc{Negamax}(c, d-1) + 0.001\,\text{progress}(c) + 0.1\log\pi(c)$, PVS windows
   \If{deadline hit} use the partially searched winner if it beat $b$; \textbf{break} \EndIf
   \State $b \gets$ best move; move $b$ to the front of $C$
 \EndFor
@@ -206,12 +216,82 @@ to 1.18 with six or seven.
 Because the submission may not read files, the tables are written into the
 \code{WEIGHTS BEGIN/END} block of the source file by the training script.
 
+\subsection{Two-wall traps}
+\label{sec:traps}
+The candidate generator above only offers walls that lengthen the opponent's path \emph{now}.
+Against the trial-round bots this was the main cause of our losses
+(\cref{sec:after-trial}): an opponent first placed a wall that cost us nothing, because we had
+another path of equal length, and a few moves later closed that second path with a wall worth
+7--14 steps. Neither our search nor our own attacks ever considered the first, ``quiet'' wall.
+\begin{itemize}
+  \item \textbf{Finding traps} (\code{wall\_pairs}). For a victim with shortest path $P$, every
+        legal wall $w_1$ that blocks one of the first \code{TRAP\_STEPS}~$=3$ or the last
+        \code{TRAP\_TAIL}~$=3$ steps of $P$ is placed; on the victim's new shortest path $P_1$ we
+        try every second wall $w_2$ on the same parts of $P_1$. A pair is kept if together the
+        two walls cost the victim at least \code{TRAP\_MIN\_GAIN}~$=3$ steps and both players
+        still have a path; the three best pairs are returned. The incremental distance update of
+        \cref{sec:bitboard} makes the second wall cheap, and results are cached per position.
+        The last steps of the path were added after replays showed opponents fencing our goal row
+        early (\#48).
+  \item \textbf{Attacking.} At the root and at the opponent's reply ($\text{ply}\le1$), when the
+        side to move holds at least two walls, the first walls $w_1$ of the pairs against the
+        opponent are added to the candidates even if they lengthen nothing. The search then
+        sees the trap close one ply later.
+  \item \textbf{Defending} (\code{trap\_defense}, root only). For the pairs the opponent could
+        build against us we add up to three of our own walls that overlap or cross $w_1$
+        (breaking the whole pair) or $w_2$, if they do not lengthen our own path.
+\end{itemize}
+At equal depth the search is about 28\% slower. Against the class bots the feature was worth
++0.11 to +0.17 with the policy network (\cref{sec:after-trial}) but only +0.03 to +0.05
+without it.
+
+\subsection{Root policy network}
+\label{sec:policy}
+Our team's AlphaZero-style pipeline (\code{training/alphazero}, PyTorch, outside the submission)
+trains a policy and value network on the engine's own games. The full loop with MCTS self-play
+did not beat the plain engine (\#39--41), but the network of iteration~0 is used. That network
+was trained supervised on 2\,000 self-play games of our alpha-beta engine (0.1\,s per move,
+four random opening plies, left-right mirror augmentation), i.e.\ it imitates our own search.
+\begin{itemize}
+  \item \textbf{Inputs and shape.} The position is seen from the side to move (board rotated so
+        that it always plays towards the same row) as 651 values: eight $9\times9$ planes (both
+        pawns, horizontal and vertical walls, both distance-to-goal maps, both goal rows) plus
+        both wall counts and the remaining-turn fraction. They feed a $651\to256\to128$
+        multilayer perceptron and a 210-way policy head (81 cells, 128 walls, pass).
+  \item \textbf{Inference.} The weights are stored in the file as a compressed float16 block
+        and evaluated in pure Python, once per move and only at the root. A forward pass takes a
+        few milliseconds; per leaf it would be far too slow, so the tree keeps the table
+        evaluation.
+  \item \textbf{Use.} Each root candidate $c$ receives $0.1\log\pi(c)$ (floored at
+        $\log\pi = -6$, i.e.\ at most 0.6 points, less than half a step) added to its search
+        score; root moves are ordered by $\pi$; and up to four legal walls with high $\pi$ that
+        the generator skipped are added as candidates. A larger weight (0.25--0.5) was clearly
+        worse (\#41). The value head is not used.
+\end{itemize}
+The engine part of the file is identical to the v9 engine plus the traps; with the network
+switched off it plays the same moves as v9 with traps.
+
+\paragraph{What the network learned from.}
+The network was trained on 18--19 November, before the other teams' trial-round bots and logs
+were released (23 November), and the training code reads no games except our engine's own. We
+also checked its behaviour. On 60 fresh self-play games of the teacher engine (new seeds, same
+opening randomisation) the network's top move equals the teacher's move in 46\% of positions
+(75\% within its top three; a uniform guess over the $\approx90$ legal actions gives about 1\%).
+We then replayed the 110 trial-round games and took the 2\,004 positions of the ten other teams in
+which the team's actual move differed from our teacher's choice. There the network's top move
+sided with our teacher in 34\% of the positions and with the other team's move in 21\%. It did
+not side with the two top-ranked bots (about 25\% each way). The only bot it followed more often
+was one team's pawn moves (126 of its 129 matches were pawn steps, where several shortest paths
+tie), not its walls.
+
 \subsection{Robustness}
 \begin{itemize}
   \item The whole body of \code{choose\_action} is wrapped in \code{try/except}. Any failure
         returns the legal move with the smallest arena-provided distance, never an exception.
   \item No global state is required.
-  \item Peak memory is 4--6\,MB.
-  \item The longest move measured through the arena is \SI{0.563}{\second} on our laptop, with
-        a \SI{0.55}{\second} budget.
+  \item The file is 514\,KB, most of it the embedded network. Import takes \SI{0.09}{\second}
+        and the peak memory of the whole Python process is 36\,MB (limit 128\,MB).
+  \item The longest move measured through the arena is \SI{0.828}{\second} on our laptop, with
+        a \SI{0.8}{\second} budget, and no timeout occurred in more than 600 games against the
+        class bots.
 \end{itemize}

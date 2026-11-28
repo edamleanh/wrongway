@@ -13,10 +13,19 @@ played twice with the sides swapped, so neither agent profits from moving first.
   \item \textbf{Standard start.} Seasons are played only from the standard position, so every
         candidate is also tested there. This catches fixed losing lines that random openings
         hide.
-  \item \textbf{Simulated grading speed.} Our laptop (Intel i5-11400H) is about $2\times$ faster
-        than a Colab CPU. ``Colab speed'' therefore runs our agent with a
-        \SI{0.275}{\second} budget instead of \SI{0.55}{\second}. Opponents keep their own time,
-        which makes the test pessimistic for us.
+  \item \textbf{Simulated grading speed.} Until the trial round we assumed our laptop (Intel
+        i5-11400H) to be about $2\times$ faster than a Colab CPU, and ``Colab speed'' ran our
+        agent with a \SI{0.275}{\second} budget instead of \SI{0.55}{\second}, opponents keeping
+        their own time (pessimistic for us). Replaying our trial-round entry on the 618 positions
+        of the grading logs matched its logged moves best (95--96\%) at 0.35--\SI{0.45}{\second},
+        so Colab is only about 1.3--1.5$\times$ slower. Later tests use real speed, and the
+        Hard AI test uses $0.8/1.4 = \SI{0.57}{\second}$.
+  \item \textbf{Class bots} (from \#46). The ten other teams' trial-round submissions, each with
+        its own budget, standard start, both sides, four repetitions: 80 games per candidate,
+        through the arena's own process runner with the \SI{1}{\second} limit.
+  \item \textbf{Multi-branch test} (last experiments). Each class bot is also run at 0.8 and 0.6 times its
+        own budget (as on a faster or slower grader). This gives 30 opponents and 60 standard-start
+        games whose lines differ, so one lucky or unlucky deterministic line weighs less.
   \item \textbf{Noise.} The standard error of a score $s$ over $n$ games is
         $\sqrt{s(1-s)/n}\le 0.5/\sqrt{n}$: about $\pm0.08$ for 40 games and $\pm0.04$ for 160.
         Differences below about one standard error were treated as noise, and important
@@ -28,6 +37,10 @@ played twice with the sides swapped, so neither agent profits from moving first.
 \subsection{Opponents}
 \label{sec:opponents}
 \begin{itemize}
+  \item \textbf{The ten other teams' trial-round bots}, published by the instructor after the
+        trial round (24125001, 24125009, 24125011, 24125014, 24125015, 24125023, 23125054,
+        24125062, 24125076, 24125085). They were used only as opponents and not modified, apart
+        from the time-budget constants in the multi-branch test.
   \item \textbf{Course sample bots:} \code{greedy}, \code{random\_agent}, \code{wall\_builder}.
   \item \textbf{Bots shared in our arena by team members and classmates:}
         \code{agent}, \code{HuynhDuy\_test2}, \code{Phat\_test1}, \code{Chubee},
@@ -50,13 +63,70 @@ played twice with the sides swapped, so neither agent profits from moving first.
 \end{itemize}
 
 \subsection{Results of the submitted version}
-\Cref{tab:final} gives the final evaluation of the submitted file (v9) against 16 opponents:
-160 standard-start games at real speed and 640 random-opening games at Colab speed.
+\label{sec:final}
+\Cref{tab:class} compares the submitted version (v10) with the v9 engine and with v9 plus the
+policy network alone against the ten class bots.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Score against the ten other teams' trial-round bots: standard start, \SI{0.8}{\second}
+per move for our agent, each bot with its own budget, both sides $\times$ 4 repetitions
+(v9 + policy: $\times$ 8). Last rows: by side, and the multi-branch test (60 games).}
+\label{tab:class}
+\begin{tabular}{@{}l rrr@{}}
+\toprule
+Opponent & v9 & v9 + policy & \textbf{v10 (submitted)} \\
+\midrule
+24125001 & 0.88 & 0.38 & 0.56 \\
+24125009 & 0.00 & 0.56 & 0.75 \\
+24125011 & 1.00 & 0.97 & 1.00 \\
+24125014 (trial winner) & 0.00 & 0.50 & 0.50 \\
+24125015 & 0.00 & 0.62 & 0.62 \\
+24125023 & 0.50 & 0.56 & 0.75 \\
+23125054 & 0.94 & 0.94 & 0.94 \\
+24125062 & 0.25 & 0.50 & 1.00 \\
+24125076 & 1.00 & 0.50 & 1.00 \\
+24125085 & 0.62 & 0.19 & 0.25 \\
+\midrule
+Total (W-D-L) & 0.519 (41-1-38) & 0.572 (90-3-67) & \textbf{0.738} (56-6-18) \\
+First / second player & 0.65 / 0.39 & 0.76 / 0.38 & 0.90 / 0.57 \\
+Multi-branch test (60) & -- & -- & 0.708 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Against the Hard AI of wrongway.app at simulated grading speed the submitted version scores
+0.81 (65 wins in 80 games; 31/40 as first and 34/40 as second player), the same as v9 at the
+same speed (\cref{tab:external}). The gains against the class bots therefore cost nothing
+against Hard.
+
+\paragraph{Observations on the submitted version.}
+\begin{itemize}
+  \item Against the class bots it gains most against the strongest teams' bots (24125009,
+        24125014, 24125015, 24125062), where v9 scored 0--0.25, and is never clearly worse than
+        the version with the policy alone.
+  \item Its remaining weaknesses are 24125085 (0.25: four losses and four draws) and the
+        second-player games against 24125014 and 24125001, which are decided in the end game with
+        one or two walls left on each side.
+  \item It is strong as first player (0.90) and weaker as second player (0.57).
+  \item The rare draws (42 of the 1\,920 class-bot games we ran for all versions) are reached by
+        the 500-turn limit. In every drawn game we replayed (four, against 24125085 and 24125023,
+        all with our agent as second player) it was 9--11 steps behind
+        in the race but still held 3 walls, and the opponent, 2--6 steps from its goal, moved back
+        and forth instead of running into them. A draw is therefore a point saved, not lost, so
+        we did not add a ``contempt'' term that would make the agent avoid draws.
+  \item No timeout, error or illegal action occurred in any game.
+\end{itemize}
+
+\subsection{Results of the v9 engine before the trial round}
+\Cref{tab:final} gives the evaluation of the v9 engine, before the policy network and the traps
+were added, against 16 opponents: 160 standard-start games at real speed and 640
+random-opening games at Colab speed.
 \Cref{tab:external} gives the results against the external programs.
 
 \begin{table}[!htbp]
 \centering\small
-\caption{Final evaluation of the submitted agent (v9). W/D/L from our point of view; score
+\caption{Evaluation of the v9 engine before the trial round. W/D/L from our point of view; score
 $=(W+D/2)/n$. Standard start: 5 side-swapped pairs at \SI{0.55}{\second}/move. Random openings:
 20 pairs (seed 2026) at simulated Colab speed (\SI{0.275}{\second}/move).}
 \label{tab:final}
@@ -90,16 +160,19 @@ Total & 137 & 3 & 20 & 0.87 & 550 & 25 & 65 & 0.88 \\
 
 \begin{table}[!htbp]
 \centering\small
-\caption{Results against external programs. Hard, 80 games: submitted version (v9), standard
-start, Colab speed. Hard, 200/240 games: v8 (\#37). gorisanson MCTS: measured with v4 at
-\SI{0.55}{\second}/move.}
+\caption{Results against external programs. Hard, first two rows: submitted version (v10) and
+v9 at \SI{0.57}{\second}/move ($=0.8/1.4$, grading speed as measured in the trial round). Next
+rows: v9 and v8 at the earlier ``Colab speed'' (\SI{0.275}{\second}). gorisanson MCTS: measured
+with v4 at \SI{0.55}{\second}/move.}
 \label{tab:external}
 \begin{tabular}{@{}l l r r@{}}
 \toprule
 Opponent & Setting & Games & Score \\
 \midrule
-wrongway.app Hard (v9) & standard start, Colab speed & 80 & 0.775 \\
-wrongway.app Hard (v8) & standard start / random, Colab speed & 200 / 240 & 0.76 / 0.74 \\
+\textbf{Hard, v10 (submitted)} & standard start, \SI{0.57}{\second} & 80 & \textbf{0.81} \\
+Hard, v9 & standard start, \SI{0.57}{\second} & 80 & 0.81 \\
+Hard, v9 & standard start, \SI{0.275}{\second} & 80 & 0.775 \\
+Hard, v8 & standard / random, \SI{0.275}{\second} & 200 / 240 & 0.76 / 0.74 \\
 gorisanson MCTS Novice & random openings / standard start & 40 / 40 & 0.97 / 0.95 \\
 gorisanson MCTS Average & random openings & 20 & 0.65 \\
 gorisanson MCTS Strong & standard start & 2 & 2 wins \\
@@ -107,7 +180,7 @@ gorisanson MCTS Strong & standard start & 2 & 2 wins \\
 \end{tabular}
 \end{table}
 
-\paragraph{Observations.}
+\paragraph{Observations on the v9 engine.}
 \begin{itemize}
   \item Against 11 of the 16 opponents in \cref{tab:final} the agent scores at least 0.90 in
         both settings, including the other team's \code{mcts\_agent}. Against the course sample

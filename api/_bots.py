@@ -25,6 +25,7 @@ HIDDEN = {
     "Phat_test1", "Chubee", "duytest", "HuynhDuy_test2", "agent", "chuong-alpha-beta", "Challenger",
 }
 DESCRIPTIONS = {     # mô tả cho file không có docstring phù hợp (ưu tiên hơn docstring)
+    "az_trap": "BÀI NỘP: engine MSSV v9 + mạng policy ở gốc + bẫy hai tường (0.8 s)",
     "MSSV": "Bot của mình (v9): alpha-beta + bảng đánh giá học TD-leaf + tường phòng thủ",
     "az_agent_std1": "AlphaZero std1 (iter000): MSSV + mạng policy/value nhúng sẵn",
     "HuynhDuy_test2": "Bot của HuynhDuy: dựng hàng tường + cột tường để nhốt đối thủ",
@@ -32,7 +33,7 @@ DESCRIPTIONS = {     # mô tả cho file không có docstring phù hợp (ưu ti
     "greedy": "Bot mẫu: đi theo đường ngắn nhất",
     "random_agent": "Bot mẫu: ngẫu nhiên",
 }
-FIRST, LAST = ["MSSV"], ["wall_builder", "greedy", "random_agent"]   # thứ tự hiển thị
+FIRST, LAST = ["az_trap", "MSSV"], ["wall_builder", "greedy", "random_agent"]   # thứ tự hiển thị
 MAX_SIZE = 1024 * 1024        # bot AlphaZero nhúng trọng số ~500 KB
 NAME_RE = re.compile(r"^[A-Za-z0-9_\-]{2,32}$")
 

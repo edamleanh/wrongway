@@ -1,12 +1,13 @@
 \section{Development process}
 \label{sec:process}
 
-Development was organised as a sequence of numbered experiments (\#1--\#45) recorded in an
+Development was organised as a sequence of numbered experiments (\#1--\#48) recorded in an
 experiment log (\code{training/EXPERIMENTS.md}). Each entry records the hypothesis, the variants,
 the measured numbers and the decision. Rejected ideas are logged too, so they are not retried.
 \Cref{tab:versions} lists the versions that were adopted. Scores are
 $(\text{wins} + \tfrac12\text{draws})/\text{games}$; ``Colab speed'' means the search budget was
-halved to simulate the slower grading CPU (\cref{sec:protocol}).
+reduced to simulate the slower grading CPU (\cref{sec:protocol}); ``class bots'' are the ten other
+teams' trial-round submissions (\cref{sec:after-trial}).
 
 \begin{table}[!htbp]
 \centering\small
@@ -24,8 +25,9 @@ v4 (\#15--16) & vulnerability feature $u$; defensive walls at the root & 0.52 vs
 v5 (\#19--22) & bitboard BFS ($2.05\times$, same moves); partial iterations; move ordering ($1.3\times$); progress tie-break & H2H 0.60 (160 games, Colab speed); vs Hard standard start $0.35\to0.47$ \\
 v6 (\#23, \#26--27) & lead/reserve term (keep walls when ahead); vulnerability over 8 steps; rush rule & H2H 0.69--0.70 (reserve); exploit bot ``funnel'' 0 wins in 80 \\
 v7 (\#31--34) & symmetric evaluation + tempo; depth cap $6\to10$; incremental distances ($2.6\times$) & Hard standard start 0.75, random 0.76; H2H 0.625 (160 games) \\
-v8 (\#37) & evaluation rewritten as 428-entry tables, refined by TD-leaf($\lambda$) & H2H 0.49 (200 games); Hard 0.76 (200) / 0.74 (240) \\
-\textbf{v9 (\#44--45)} & \textbf{held walls valued $1.2\times$ higher in the wall table} & vs wall-hoarding bots $0.23\to0.50$ (40 games); Hard standard start 0.775 (80); H2H 0.455 (160) --- \textbf{submitted} \\
+v8 (\#37) & evaluation rewritten as 428-entry tables, refined by TD-leaf($\lambda$) & H2H 0.49 (200 games); Hard 0.76 (200) / 0.74 (240); trial-round entry: 4th of 11 \\
+v9 (\#44--45) & held walls valued $1.2\times$ higher in the wall table & vs wall-hoarding bots $0.23\to0.50$ (40 games); Hard standard start 0.775 (80); H2H 0.455 (160); class bots 0.519 (80, \SI{0.8}{\second}) \\
+\textbf{v10 (\#46--48)} & \textbf{v9 engine + root policy network + two-wall traps; budget \SI{0.8}{\second}} & class bots $0.519\to\mathbf{0.738}$ (80 games); policy alone 0.572 (160) --- \textbf{submitted} \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -92,16 +94,65 @@ The results for $s = 1.0 / 1.2 / 1.4$:
 $s=1.4$ only exploits one style, at a cost against Hard. $s=1.2$ fixes the weakness without a
 measurable loss elsewhere (0.966 vs 0.969 against eight other bots), so it was adopted.
 
+\subsection{After the trial round (\#46--\#48)}
+\label{sec:after-trial}
+The instructor ran a trial round on the grading machine and then published every team's
+submission and the grading logs. Our entry (v8, \SI{0.55}{\second}) finished 4th of 11 with
+12 wins and 8 losses. From then on every candidate was measured against the ten other teams'
+bots (``class bots''): standard start, both sides, every bot with its own time budget, four
+repetitions, i.e.\ 80 games per candidate (\cref{sec:protocol}).
+
+\paragraph{Why we lost.} We replayed 13 lost games of v9 and of v9 with the policy network and
+rebuilt the positions before each mistake. Two failure modes explained almost all of them:
+\begin{enumerate}
+  \item \emph{Two-wall traps.} In 11 of the 13 games an opponent wall cost us at least four
+        steps, in 8 of them right after an opponent wall that had cost us nothing. A depth-8
+        search of our own still rated the position $+6$ before the trap and $-12.6$ one move
+        later: the quiet first wall was never generated, so no depth could see the trap.
+  \item \emph{Hoarding walls.} With 6--8 walls left and several equally short opponent paths,
+        no single wall slowed the opponent, yet the table still credited about 2.4 points per
+        held wall. The agent rated a race it was losing by seven steps as $+16$.
+\end{enumerate}
+
+\paragraph{Changes and measurements} (80 class-bot games each unless stated, \SI{0.8}{\second}):
+\begin{itemize}
+  \item \textbf{Root policy network} (\#46, \cref{sec:policy}): v9 0.519 $\to$ 0.572
+        (160 games). It helped mainly as first player.
+  \item \textbf{Two-wall traps} (\#47, \cref{sec:traps}): with the policy network
+        0.572 $\to$ 0.678 (160 games each, about two standard errors; as second player
+        0.38 $\to$ 0.54). Without the network only 0.519 $\to$ 0.569. The two additions work
+        together: the search finds the traps, and the network prefers sensible moves among the
+        many candidates of nearly equal score.
+  \item \textbf{Trap search on the last steps of the path} (\#48): 0.738. Replays against
+        24125085 showed it fencing our goal row with two walls that cost nothing, then closing it
+        ($+4$, $+4$); those walls lie at the end of the path, outside the first three steps.
+  \item \textbf{Capping the value of held walls} at the opponent's remaining distance, against
+        failure mode~2 (\#47): clearly harmful (0.362--0.519), because at the start ten walls
+        exceed the opponent's eight steps, so the agent threw away its ninth and tenth walls.
+        Rejected; failure mode~2 is still open.
+\end{itemize}
+
+\paragraph{How noisy are standard-start results?} Both agents are almost deterministic from the
+standard start, so a pair of bots produces about one game per side, varied only by timing. A
+small change reshuffles many of these games at once: a variant can win or lose all four
+repetitions against one opponent on one side while its total barely moves. The real uncertainty
+of an 80-game result is therefore about $\pm0.1$, not $\pm0.055$. For the last experiments we
+added a ``multi-branch'' test: each class bot is also run at 0.8 and 0.6 times its own time
+budget, which gives 30 opponents and 60 different game lines (\cref{sec:protocol}). On it the
+submitted version scores 0.708. The same agent with \SI{2}{\second} per move, about one ply
+deeper, scores 0.692, so at this stage a deeper search alone does not help.
+
 \subsection{Rejected ideas}
 \Cref{tab:rejected} lists the main rejected ideas. A recurring lesson: optimising against a single
 opponent, or training at a shallower depth than the agent plays at, gives weights that do not
 transfer.
 
 \begin{table}[!htbp]
-\centering\small
+\centering\footnotesize
 \caption{Main rejected ideas (all measured with the protocol of \cref{sec:protocol}).}
 \label{tab:rejected}
-\begin{tabularx}{\linewidth}{@{}l X X@{}}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.36\linewidth}
+  >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
 \toprule
 Idea (exp.) & Result & Reason \\
 \midrule
@@ -116,11 +167,12 @@ Heavy-wall extensions (\#30, \#33) & 0.33--0.38 vs previous & uneven depth \\
 Re-evolution after v7 (\#35) & 1 of 14 generations accepted; H2H 0.47 & weights already at a local optimum \\
 TD at depth 2--3 (\#36) & H2H 0.34 & depth mismatch between training and play \\
 TD ``stance'' tables, +202 params (\#38) & H2H 0.44 (120 games) & no gain, 4--5\% slower \\
-AlphaZero-style policy/value nets (\#39--41) & best 0.49 vs MSSV (60 games) & too little self-play data in a pure-Python budget \\
+Full AlphaZero loop: MCTS self-play iterations, value net (\#39--41) & best 0.49 vs MSSV (60 games); value net harmful & too little self-play data; the supervised iteration-0 policy is used instead (\cref{sec:policy}) \\
 Shared wall-effect cache (\#42) & identical moves, same speed & cache hit rate only 29\% \\
 Keep TT and caches across moves (\#43) & average depth 6.36 vs 6.59 & the last iteration dominates the time \\
 Opening book from deep search (\#44) & depth 7--8 still loses the same opening & problem is evaluation, not depth \\
 Wall scale $s=1.4$ (\#45) & 0.625 vs Hard, H2H 0.395 & exploits one style only \\
+Cap on held-wall value (\#47) & 0.362--0.519 vs class bots & throws walls away early \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -163,10 +215,11 @@ and the team can explain it. The pipeline was:
 
 \paragraph{Scale.}
 \begin{itemize}
-  \item 45 logged experiments containing about 100 hand-designed variants.
+  \item 51 logged experiments containing more than 100 hand-designed variants.
   \item Five evolution runs: 86 generations of 6 mutants, i.e.\ about 500 weight vectors, each
         judged on several dozen games.
   \item Three TD-leaf runs (14\,400, 4\,000 and 4\,000 self-play games).
-  \item Three AlphaZero-style runs.
+  \item Four AlphaZero-style runs.
+  \item After the trial round: about 2\,000 games against the class bots.
 \end{itemize}
 In total the agent played tens of thousands of games during development.
