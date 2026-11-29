@@ -1,0 +1,348 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=0.75in]{geometry}
+\setlength{\emergencystretch}{1.5em}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{fancyhdr}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!55!black,
+    urlcolor=blue!55!black,
+    citecolor=blue!55!black,
+    pdftitle={Wrongway Round 2 Report - 24125005},
+    pdfauthor={Team 24125005}
+}
+
+\setlist[itemize]{nosep,leftmargin=1.35em}
+\setlist[enumerate]{nosep,leftmargin=1.5em}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small CS420 --- Wrongway Arena (Round 2 Report)}
+\rhead{\small Team Leader: 24125005}
+\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\newcommand{\code}[1]{\texttt{\small #1}}
+
+\begin{document}
+
+\begin{center}
+    {\LARGE \textbf{Engine Upgrade, Asymmetric SPSA Tuning, and}}\\[0.35em]
+    {\LARGE \textbf{Multi-Speed Opening Book for Wrongway (Round 2)}}\\[0.7em]
+    {\large CS420 Artificial Intelligence Arena --- Technical Report}\\[0.6em]
+    \textbf{Team Leader:} Nguyen Chanh Chuong (\code{24125005})\\
+    \textbf{Members:} Le Vo Duc Anh (\code{20125070}), Tang Quang Huy (\code{23125038}),\\
+    Huynh Nguyen Khanh Duy (\code{24125007}), Hoang Duc Hung Phat (\code{24125016})\\[0.3em]
+    \textit{Faculty of Information Technology, VNU-HCM University of Science --- November 2026}
+\end{center}
+
+\begin{abstract}
+In Round 1 of the Wrongway AI Arena, our agent (\code{24125005.py}) tied for 4th place out of 11 teams with 36/60 points (12W--0D--8L). It finished behind \code{24125014} (51 pts), \code{24125009} (45 pts), and \code{24125023} (37 pts), tied with \code{24125062} (36 pts), and stayed ahead of \code{24125015} (34 pts). After Round 1, we read the source code and reports of the top five opponent bots. We found five main problems in our Round 1 bot: clearing the search cache every turn, slow \code{OrderedDict} updates, missing Late Move Reductions (LMR) and mirror symmetry in hashing, no exact zero-wall endgame solver or blocking pass rule, and equal wall pricing for Player 0 and Player 1 without an opening book.
+
+To fix these issues, we built our Round 2 submission (\code{24125005.py}, internal name \code{Phat\_v3.py}) with four main upgrades: (1) a faster bitboard PVS search that keeps its cache between turns, uses mirror hashing, Safe LMR, \code{int.bit\_count()}, \code{gc.disable()}, an exact $2 \times 81 \times 81$ zero-wall solver, and a root \code{PLUG\_PASS} check; (2) a distance-scaled curved wall value with separate Player-1 defense weights; (3) 16-parameter SPSA tuning at matching CPU budgets, raising random-opening score on held-out seeds from $0.2917$ to $0.3542$ ($+21\%$ relative); and (4) an 8-entry mirror-safe opening book tested at both $0.65\times$ and $1.00\times$ speed. Against the Top-5 Round 1 pool under \code{arena.run\_match}, our standard-start score jumped from $10\text{W--}0\text{D--}20\text{L}$ ($0.333$) to $21\text{W--}0\text{D--}9\text{L}$ ($0.700$) locally. In random-opening games (\code{-{}-opening 2}), our overall score rose from $0.417$ to $0.437$, and \code{Phat\_v3} beat Round 1 \code{24125005} $13\text{--}7$ off-book and $6\text{--}0$ on standard start. We also tested six internal candidate bots (\code{Phat\_v3}, \code{az\_trap}, \code{az\_agent\_std1}, \code{MSSV}, \code{dtest2}, \code{Chubee}) across 480 games on Local and Colab (2 vCPUs, \code{RLIMIT\_AS = 128\,MB}). \code{Phat\_v3} finished \#1 in both internal matches ($88/120$ pts) and class matches ($122/180$ pts; $\mathbf{54/60 = 90.0\%}$ on Colab with $\max t = 0.615\text{--}0.618$\,s and peak RAM $\le 78.23$\,MB), beating Round 1 champion \code{24125014} $2\text{--}0$ on Colab class shards and $13\text{W--}0\text{D--}3\text{L}$ ($81.3\%$) across 36 focused Colab games. Finally, we report our weaker Player-0 score ($1\text{--}0\text{--}5$ as P0 vs.\ $4\text{--}0\text{--}2$ as P1) in a 7-bot Colab round-robin and discuss how top teams may improve for Round 2.
+\end{abstract}
+
+% ============================================================================
+\section{Opponent Analysis}
+% ============================================================================
+
+\subsection{Round 1 Official Results and Baseline}
+Round 1 tested 11 student bots in a double round-robin (20 games per bot, one as Player 0 and one as Player 1 per pair, from the standard start). The grading machine used Colab Linux 6.6.159+, Python 3.13.18, 2 logical vCPUs, a 1.0\,s move limit, and 3/1/0 points for win/draw/loss. Table~\ref{tab:r1-standings} shows the official Round 1 table and our Round 1 bot's head-to-head results.
+
+\begin{table}[ht!]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Official Round 1 Colab Standings (\code{round-0h\_1wmy8/standings.csv}, 20 games/bot) and \code{24125005} Match Results from \code{matches.csv}.}
+\label{tab:r1-standings}
+\begin{tabularx}{\textwidth}{@{}clcccc>{\raggedright\arraybackslash}X@{}}
+\toprule
+Rank & Agent & W--D--L & Pts & TO/Err/Inv & \code{24125005} vs.\ (P0 / P1) & Main Design \\
+\midrule
+1 & \code{24125014} & 17--0--3 & 51 & 0/0/0 & 0--2 (L 50t / L 55t) & Bitboard AB + C Book (2,399) + int8 Policy LMR \\
+2 & \code{24125009} & 15--0--5 & 45 & 0/0/0 & 1--1 (W 71t / L 59t) & Bitboard PVS + DAG \code{cuts()} + 75k TD Table + 354--32 NN \\
+3 & \code{24125023} & 12--1--7 & 37 & 0/0/0 & 2--0 (W 53t / W 68t) & DAG \code{route\_pressure} + 2-ply Floor + 0/1-Wall Endgame \\
+4 (tie) & \code{24125005} (ours) & 12--0--8 & 36 & 0/0/0 & --- & Bitboard Negamax + 428-entry TD Tables \\
+4 (tie) & \code{24125062} & 12--0--8 & 36 & 0/0/0 & 1--1 (W 77t / L 47t) & Dual P0/P1 Profile + 1.3\,KB Sigma MLP + Two-Gen Sym TT \\
+6 & \code{24125015} & 11--1--8 & 34 & 0/0/0 & 1--1 (W 57t / L 79t) & 2-XOR Bitboard + Mirror Zobrist + SPSA + \code{side\_i} P1 Fix \\
+7--11 & \code{24125085}--\code{24125011} & $\le$11--0--9 & 0--33 & 1 TO total & 7--3 total & MCTS / simple rules / shallower AB \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+In a local 12-bot round-robin (132 games, \code{EXPERIMENTS.md \#60}) between the Top-5 class bots and six of our internal bots, the Top-5 class bots took all top five places easily: \code{24125014} (63 pts, 21--0--1), \code{24125023} (45 pts), \code{24125009} (42 pts), \code{24125015} (39 pts), and \code{24125062} (36 pts). Our best internal bot at that time, \code{Phat\_buffed\_3}, finished 6th (32 pts, 10--2--10). Because of this clear gap, we studied the reports and exact Python files of all five top bots.
+
+\subsection{Code Review of the Top Five Opponents}
+
+\subsubsection{\code{24125014} (\code{sp1t35l}, Rank 1 --- 4,859 lines)}
+\begin{itemize}
+    \item \textbf{Design and strengths:} Uses a fast bitboard search (\code{\_bfs}, \code{\_search}, lines 384--400 and 574+) with cached wall distance maps (\code{\_FC}, \code{\_DC}), Zobrist transposition table (TT), PVS, aspiration windows, killer/history move ordering, and \code{gc.disable()} inside \code{choose\_action} (lines 4848--4859). Its biggest advantages come from four parts: (1) a 2,399-entry mirror-aware opening book (\code{\_BOOK\_TEXT}, \code{\_book\_key}, \code{\_book\_action}, lines 4425--4456) built offline by a $25\times$-faster C program searching 1,000,000 nodes per move plus Colab loss mining; (2) a pure-Python int8 neural policy (\code{\_init\_policy}, \code{plogits}, \code{porder}, lines 331--361 and 641--708) that guides LMR ($\sim$30\% fewer nodes at the same depth); (3) an exact root zero-wall endgame table (\code{\_rt\_table}, \code{\_rt\_race}, lines 4575--4661); and (4) anti-draw and anti-trap checks (\code{\_plug\_hold}, lines 4674--4703; \code{\_lock\_guard} with \code{\_op\_gate}, lines 1949--1975 and 4709--4723; \code{\_VISITS} repeat penalty, lines 4787--4796).
+    \item \textbf{Weaknesses:} First, \code{\_book\_key} (line 4428) hashes \code{(seat, mp, op, my\_wl,} \code{"".join(sorted(toks)))}, so it leaves out the opponent's wall count and locks in fixed lines (such as \code{H53} at P0 ply 6 after earlier timing fixes). Once we find a forced path that leaves its book or reaches a bad line, \code{24125014} falls into the same loss unless move timing changes its line. Second, its leaf score uses Texel-fitted distance and wall tables without extra Player-1 defense weights, and strong policy LMR (\code{POLICY\_GAP1=1.977}, \code{POLICY\_GAP2=3.827}) can skip quiet setup walls outside the book. Third, its extra time budget goes up to \code{0.75\,s} soft / \code{0.80\,s} hard (slowest Colab move reported as \code{0.78\,s}), and \code{\_lock\_guard} spends extra clock time before search when \code{still >= 4} and \code{home <= 2}.
+\end{itemize}
+
+\subsubsection{\code{24125009} (Group 07, Rank 2 --- 1,364 lines)}
+\begin{itemize}
+    \item \textbf{Design and strengths:} Combines an 81-bit BFS (\code{field}, lines 91--100) with a smart backward shortest-path DAG detector (\code{cuts}, lines 210--324), where bitmasks \code{MV = VA \& VA >> 1 \& NOT8 \& \textasciitilde{}SV} and \code{MH} find walls that cut multiple routes before doing a small local BFS repair. Its evaluation mixes a 75,000-entry TD(0.7) table (\code{TA/TB/TC} in \code{leaf}, lines 556--605) with fast lazy alpha-beta bounds (\code{HB/LB}, \code{HC/LC}) that skip \code{cuts()} when a cutoff is already certain. At the root, a small $354 \to 32$ neural network caches wall features (\code{nn\_wacc}, lines 467--497) in about $30\,\mu$s and adds \code{POL\_K = 4} quiet box/setup walls (\code{policy\_walls}, lines 1128--1155) alongside \code{setup\_walls} (lines 1097--1126). It also uses a fixed node cap in \code{search\_root} (lines 1197--1280; \code{maxT = 0.455\,s} on Colab, steady across CPUs), a 170-entry mirror book (\code{book\_move}, lines 1187--1193), and fence anti-trap scoring (\code{\_camp\_poison}, lines 1034--1084).
+    \item \textbf{Weaknesses:} First, \code{leaf()} (lines 563--568) and \code{search\_root()} (line 1275) have \emph{no exact $2 \times 81 \times 81$ zero-wall endgame solver} at the root when both players have 0 walls. Instead, it adds simple fixed bonuses (\code{RACE + 500 - ds}) and stops at \code{depth >= 10}, which can miss close jump-order wins. Second, its neural value output is turned off (\code{NN\_R = 0}, line 508 comments) because running it in every search node cut speed by $35\%$. Also, its fixed node cap leaves about $0.4\text{--}0.5$\,s of unused time per move.
+\end{itemize}
+
+\subsubsection{\code{24125023} (Atlas V16, Rank 3 --- 789 lines)}
+\begin{itemize}
+    \item \textbf{Design and strengths:} Uses very clean ideas in under 800 lines: shortest-path witness checks (\code{path\_certificate}, lines 100--122) that skip 85--90\% of unnecessary wall BFS checks; discounted DAG path pressure (\code{route\_pressure}, lines 238--265) with wall conflict scoring (\code{CONFLICTS}, lines 268--348); a 2-ply safety check across all root moves (\code{reply\_floor}, lines 569--602); a data-fitted 17-feature + curved wall + 1-wall \code{exposure} evaluator (\code{evaluate}, lines 547--558); and bit-parallel 6,561-bit endgame solvers (\code{RaceTable} for 0 walls, and \code{LastWall} up to \code{deadline - 0.24\,s} for 1 wall left, lines 409--510).
+    \item \textbf{Weaknesses:} We found three big speed drains inside \code{RouteSearch.choose} (lines 692--773): (1) line 729 runs \code{self.tt, self.root\_replies = \{\}, \{\}}, \emph{deleting the entire transposition table on every single turn}; (2) lines 737--744 run 2-ply \code{reply\_floor} on all $\sim 90$ root moves before iterative deepening even starts; and (3) inner nodes cut down strictly to \code{compact\_actions(s, 9)} / \code{5} and reduce wall search by \code{depth - 2}, with no opening book and no \code{gc.disable()}. Because of this, even with exact 0/1-wall endgames, \code{24125023} searches shallower in the midgame. It lost $0\text{--}2$ to Round 1 \code{24125005}, $0\text{--}6$ to \code{24125005}/\code{Phat\_buffed\_3}/\code{Phat\_v3} locally, and $0\text{--}2$ to \code{Phat\_v3} on Colab.
+\end{itemize}
+
+\subsubsection{\code{24125062} (Rank 4 tied --- 3,846 lines)}
+\begin{itemize}
+    \item \textbf{Design and strengths:} Uses separate Player-0 and Player-1 profiles (\code{\_activate\_side\_profile}, lines 395--419) that switch 4D position tables (\code{\_P0\_CORE\_VAL} vs.\ \code{\_P1\_CORE\_VAL}), \code{WALL\_EMPTY\_PENALTY} ($124$ vs.\ $195$), \code{TEMPO\_BONUS} ($48$ vs.\ $55$), and P1-only barrier and side-control terms (\code{\_get\_row\_barriers}, lines 424--442; \code{evaluate\_state}, lines 1581--1643). It also uses curved wall values (\code{WALL\_INVENTORY\_VALUE}, $(0, 255, 470, \dots, 1560)$, lines 91--103), a 65,536-entry Two-Generation TT with mirror keys \code{sym\_zkey} (lines 140--148), a 1.3\,KB compressed $24 \to 24 \to 1$ Sigma MLP (\code{\_init\_sigma\_policy}, lines 445--458), and a 0-wall DTM table (\code{\_get\_zero\_wall\_tablebase}, line 1778).
+    \item \textbf{Weaknesses:} In \code{choose\_action} (lines 3599--3625), Turns 0--5 are hardcoded straight forward, and P1 Turn 7 only checks two fixed positions (\code{[5,5]} and \code{[5,3]}). Also, its strong P0/P1 split pushes Player 0 to spend walls too fast in long games---a weakness also shown in \code{24125062}'s own report (Table 1: 8--0--2 as P1 vs.\ 1--0--9 as P0 in Tournament 2)---and its \code{0.68--0.78\,s} budget reached \code{0.807\,s} on Colab.
+\end{itemize}
+
+\subsubsection{\code{24125015} (\code{v10 Ultimate Hybrid}, Rank 6 --- 1,714 lines)}
+\begin{itemize}
+    \item \textbf{Design and strengths:} Uses fast $O(1)$ \code{2-XOR} wall toggles (\code{mD \^{}= WM\_D[w]}), mirror Zobrist keys \code{min(zob, zob\_m)}, integer-scaled 16-feature leaf evaluation (\code{evaluate\_int}, lines 347--390), single-wall trap checks \code{potential(KS=1)} with lazy bounds (\code{LZ=9.0}), PVS + Safe LMR (lines 1175--1189), and 6-parameter SPSA weights (\code{AW=0.579, WL=1.281, WS=40.0, K=10, KD=6}). By removing extra wall subsidies at the root (\code{WB=0.0, VD=12.0}) and adding a sideways tie-breaker (\code{side\_i=4000}, line 1383), it stopped losing to P1 flank traps by stepping sideways instead of spending early walls.
+    \item \textbf{Weaknesses:} Uses an approximate zero-wall shortcut inside search (\code{dS <= dO - 3}) instead of an exact $2 \times 81 \times 81$ endgame table (noted as a risk in Section 2.4 of its own report). Its \code{TIME\_HARD=0.80\,s} also hit \code{0.816\,s} on Colab, and it has no opening book after ply 6 center steps (lines 1352--1371).
+\end{itemize}
+
+\subsection{Why Round 1 \code{24125005.py} Fell Short Against the Top Five}
+Comparing our Round 1 code (\code{24125005.py}, 734 lines) with these five bots showed five clear weak points:
+\begin{enumerate}
+    \item \textbf{Cache wiped every turn:} Line 671 created a brand-new \code{Search(goals, deadline)} inside every \code{choose\_action} call, throwing away \code{self.tt}, \code{vcache}, \code{layers}, \code{killers}, and \code{history} every move while leaving \code{gc} active.
+    \item \textbf{Slow search and weak pruning:} Our \code{key} (line 566) did not merge left-right mirror boards ($2\times$ wasted TT space), \code{negamax} had no Safe LMR, \code{WALL\_CANDIDATES=8} checked only one single shortest path instead of the full shortest-path DAG, and leaves ran extra BFS calls without fast caching.
+    \item \textbf{No exact zero-wall endgame or blocking guard:} Round 1 only had a rough \code{SAFE\_RACE} rule, causing endgame losses against \code{24125014/023/062} when walls reached 0, and had no \code{PLUG\_PASS} check.
+    \item \textbf{Equal P0/P1 wall rules:} Even with 428 TD-leaf tables, Round 1 did not scale wall value by remaining race length and used the same wall/trap weights for both P0 and P1. We often ran out of walls by turn 20--25 or defended poorly as P1.
+    \item \textbf{No opening book:} Against bots with strong opening books (\code{24125014} with 2,399 lines, \code{24125009} with 170, \code{24125062} with plies 0--7), a 0.55\,s Python search from turn 0 cannot match deep offline search.
+\end{enumerate}
+
+% ============================================================================
+\section{Changes, Reasons, and Before/After Results}
+% ============================================================================
+
+\subsection{Upgrade Path: \code{24125005} (R1) \texorpdfstring{$\to$}{->} \code{Phat\_buffed\_3} \texorpdfstring{$\to$}{->} \code{Phat\_v2} \texorpdfstring{$\to$}{->} \code{Phat\_v3}}
+Guided by Section 1, we ran a step-by-step upgrade plan recorded in \code{phat-training/EXPERIMENTS.md} (\#47--\#62). Table~\ref{tab:motivation} matches each change in our final bot (\code{Phat\_v3.py} $\to$ \code{24125005.py}) to the opponent finding that motivated it.
+
+\begin{table}[ht!]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\caption{How Section 1 Opponent Findings Motivated Each Change in \code{Phat\_v3.py} (\code{24125005.py}).}
+\label{tab:motivation}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.26\textwidth}>{\raggedright\arraybackslash}p{0.28\textwidth}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Finding from Section 1 & Part Changed & Implementation in \code{Phat\_v3.py} \\
+\midrule
+Cache wiped every turn + slow \code{OrderedDict} vs.\ persistent bitboards (\code{24125014/015/062}) & Persistent caches, \code{dict} reset threshold, \code{gc.disable()}, \code{bit\_count()}, \code{dist\_after\_wall\_fast} & Replaced \code{OrderedDict} with fast \code{dict}; kept TT/history across turns; used \code{int.bit\_count()}; added local BFS repair checked at $0/2862$ errors ($\sim 2\times$ node speed). \\
+\addlinespace[0.35em]
+Mirror Zobrist \& TT-first cutoffs (\code{24125015/062}) + Safe LMR (\code{24125014/015}) & Mirror TT, staged move gen, Safe LMR, \code{QUIET\_SETUP\_ROOT} & Used canonical \code{min(zhash, zhash\_mir)} with \code{MIR\_MOVE}; tested TT move before generating walls; added Safe LMR (\code{depth>=3}, non-PV, non-killer, \code{det\_opp<3}, \code{d\_opp>2}); added 4 DAG/trap root walls. \\
+\addlinespace[0.35em]
+Exact 0-wall endgames (\code{24125014/023/062}) + \code{PLUG\_PASS} (\code{24125014}) & \code{race\_action} $2 \times 81 \times 81$ endgame table + \code{RACE\_CACHE} + plug guard & Solved $2 \times 81 \times 81$ zero-wall endgames exactly at root when \code{w0==w1==0}; cut 0-wall subtrees via \code{RACE\_CACHE} or $\Delta d \ge 4$; added root \code{PLUG\_PASS} + repeat tax (\code{REVISIT\_PENALTY=40.33}). \\
+\addlinespace[0.35em]
+Separate P0/P1 profiles (\code{24125062}), P1 root balance (\code{24125015}), SPSA (\code{24125014/015}) & Race-scaled curved wall value + 16-param SPSA tuning & Curved wall scale (\code{WALL\_W1=300.83}, \code{WALL\_W10=179.67}, \code{WALL\_POW=2.0136}) $\times$ \code{(d\_sum+3.7033)/10.4536}; P1 \code{WALL\_MULT\_P1=1.1155} \& \code{vuln\_p1=36.3510} (vs.\ \code{vuln\_p0=29.6652}); tuned 16 params via CRN SPSA at $0.50\times$ speed. \\
+\addlinespace[0.35em]
+Strong books of \code{24125014} (2,399) \& \code{24125009} (170) & Mirror-safe multi-speed \code{OPENING\_BOOK} & Full \code{canon\_book\_key} (\code{p0, p1, w0, w1, side, h\_mask, v\_mask}); 8 moves mined across 5 speed ratios and accepted only if they won at both $0.65\times$ and $1.00\times$ with zero conflicts. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Key Implementation Notes.}
+\begin{enumerate}
+    \item \textbf{Bug Fix Before SPSA (\code{\_\_slots\_\_} Fallback):} Adding \code{wall\_mult} to \code{BitboardQuoridorState} without updating \code{\_\_slots\_\_} caused the \code{try/except} inside \code{choose\_action\_with\_info} to catch an \code{AttributeError} and silently fall back to simple moves (\code{0--40} in SPSA step 0). Updating \code{\_\_slots\_\_} and asserting \code{LAST\_INFO["depth"] >= 6} in smoke tests restored depth 7 in $0.155\text{--}0.271$\,s.
+    \item \textbf{Fair SPSA Tuning with Matched Speeds:} Earlier SPSA runs slowed down only our bot or used steps too small to move weights ($\pm 0.2$). Using 8 local workers (\code{i9-11950H}) with Common Random Numbers (CRN), matched \code{TIME\_SCALE=0.50} on both players, normalized updates \code{diff / (0.25 * ck)}, and decaying \code{ak = 0.70 * (3/(k+3))\^{}0.602} over 10 steps (480 games) clearly shifted key weights: \code{wall\_p1\_mult} rose steadily $1.000 \to 1.1155$, \code{vuln\_p1} $30.13 \to 36.3510$, \code{wall\_w1} $290.0 \to 300.829$, and \code{wall\_scale\_offset} $3.0 \to 3.7033$. On 48 held-out full-speed (\code{1.0x}, seeds \code{9000..9023}) random-opening games per bot (192 games total, weighted $8$ pairs vs.\ \code{24125014} and $4$ pairs each vs.\ \#2--\#5), \code{spsa\_final} raised score from $0.2917$ ($14\text{W--}0\text{D--}34\text{L}$, vs.\ \code{014}: $3\text{--}13$) to $\mathbf{0.3542}$ ($17\text{W--}0\text{D--}31\text{L}$, vs.\ \code{014}: $5\text{--}11$, \code{009}: $3\text{--}5$, \code{015}: $3\text{--}5$, \code{062}: $2\text{--}6$).
+    \item \textbf{Multi-Speed Book Mining (\code{OPENING\_BOOK}):} Mining losses at only one local CPU speed often breaks on Colab when slower timing picks a different early move (the exact bug that hurt \code{24125014}'s \code{sp1t35f}). We built a 26-game standard-start test across 5 speed mixes (0.60/0.60, 0.85/0.85, 1.00/1.00, 0.65/0.85, 0.85/0.65) against \code{24125014} (10 games) plus $0.65\times$ and $1.00\times$ against \#2--\#5 (16 games). A candidate book move was saved only if it beat the normal search at \emph{both} $0.65\times$ and $1.00\times$ speed without breaking any shared board keys. Just 8 checked entries lifted the 26-game test from $6/26$ ($0/10$ vs.\ \code{24125014}) to $\mathbf{17/26}$ ($\mathbf{10/10}$ vs.\ \code{24125014}, plus $2/2$ vs.\ \code{24125023} and \code{24125015} at $1.00\times$).
+    \item \textbf{Safe Time Limits:} To avoid timeouts on slow 2-vCPU Colab machines, we set \code{TIME\_SOFT = 0.52\,s}, \code{TIME\_EXT = 0.60\,s} (when the best root move changes at depth $\ge 5$), and \code{TIME\_HARD = 0.65\,s}.
+\end{enumerate}
+
+\subsection{Before vs.\ After Benchmark Results}
+
+Table~\ref{tab:std-before-after} gives a fair comparison on the unmodified \code{arena.run\_match} harness across our four versions against the Top-5 Round 1 bots from standard start (3 pairs = 6 games per opponent, 30 games per version, plus 6-game direct matches of \code{Phat\_v3} against its three earlier versions). Table~\ref{tab:colab-parity} shows all official-spec Colab 2-vCPU Xeon tests (\code{Linux-6.6.159+}, Python 3.13.18, \code{RLIMIT\_AS = 128\,MB}, \code{timeout = 1.0\,s}).
+
+\begin{table}[ht!]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Local Standard-Start Progress via \code{arena.run\_match} (138 games total, 6 games per Top-5 bot, \code{timeout=1.0\,s}, \code{max\_turns=500}). Direct H2H of \code{Phat\_v3} vs.\ older versions shown at bottom.}
+\label{tab:std-before-after}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccccccc@{}}
+\toprule
+Agent Version & W--D--L & Pts/90 & Ratio & P0 / P1 & MaxT & vs.\ \code{014} & vs.\ \code{009} & vs.\ \code{023} & vs.\ \code{015} & vs.\ \code{062} \\
+\midrule
+\code{24125005} (R1) & 10--0--20 & 30 & 0.333 & 7/15 \;\; 3/15 & 0.590s & 0--6 & 0--6 & 6--0 & 3--3 & 1--5 \\
+\code{Phat\_buffed\_3} & 9--0--21 & 27 & 0.300 & 5/15 \;\; 4/15 & 0.577s & 1--5 & 0--6 & 6--0 & 2--4 & 0--6 \\
+\code{Phat\_v2} (pre-SPSA/book) & 11--0--19 & 33 & 0.367 & 4/15 \;\; 7/15 & 0.616s & 2--4 & 0--6 & 3--3 & 3--3 & 3--3 \\
+\textbf{\code{Phat\_v3} (Round 2)} & \textbf{21--0--9} & \textbf{63} & \textbf{0.700} & \textbf{12/15 \;\; 9/15} & 0.624s & \textbf{5--1} & \textbf{3--3} & \textbf{6--0} & \textbf{5--1} & 2--4 \\
+\midrule
+\multicolumn{11}{l}{\textbf{Direct H2H (6 std games each):} \code{Phat\_v3} vs.\ \code{24125005} (R1): \textbf{6--0--0} (3/3 P0, 3/3 P1); \;\; vs.\ \code{Phat\_v2}: \textbf{5--0--1}; \;\; vs.\ \code{Phat\_buffed\_3}: 3--1--2.} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[ht!]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Colab 2-vCPU Xeon Tests (\code{arena.run\_match}, \code{RLIMIT\_AS = 128\,MB}, \code{PEAK\_RSS = 30.00\,MB}, 0 TO/Inv/Err). Left: focused matches (\code{EXPERIMENTS.md \#62}, 24 games). Right: full 7-bot Colab round-robin (42 games, 1 pair/opp).}
+\label{tab:colab-parity}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccl|lccccc@{}}
+\toprule
+\multicolumn{4}{c|}{\textbf{Colab Focused Matches (\code{Phat\_v3}, 24 games)}} & \multicolumn{6}{c}{\textbf{Colab 7-Bot Round-Robin (12 games/bot, 42 games)}} \\
+Opponent & W--D--L & Win\% & MaxT & Rank & Agent & W--D--L & Pts (Ratio) & P0 / P1 & MaxT \\
+\midrule
+\code{24125014} (4+10g) & \textbf{12--0--2} & \textbf{85.7\%} & 0.627s & 1 & \code{24125014} & 10--0--2 & 30 (0.833) & 4-0-2 / 6-0-0 & 0.758s \\
+\code{24125023} & \textbf{2--0--0} & 100\% & 0.610s & 2 & \code{24125009} & 7--1--4 & 22 (0.611) & 4-1-1 / 3-0-3 & 0.455s \\
+\code{Phat\_buffed\_3} & \textbf{2--0--0} & 100\% & 0.605s & 3 & \code{24125015} & 6--0--6 & 18 (0.500) & 3-0-3 / 3-0-3 & 0.816s \\
+\code{24125009} & 1--0--1 & 50.0\% & 0.612s & \textbf{4} & \textbf{\code{Phat\_v3}} & \textbf{5--0--7} & \textbf{15 (0.417)} & \textbf{1-0-5 / 4-0-2} & \textbf{0.616s} \\
+\code{24125015} & 1--0--1 & 50.0\% & 0.609s & 4 & \code{24125062} & 5--0--7 & 15 (0.417) & 3-0-3 / 2-0-4 & 0.807s \\
+\code{24125062} & 1--0--1 & 50.0\% & 0.611s & 6 & \code{24125023} & 4--1--7 & 13 (0.361) & 1-0-5 / 3-1-2 & 0.762s \\
+& & & & 7 & \code{24125005} & 4--0--8 & 12 (0.333) & 2-0-4 / 2-0-4 & 0.574s \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{Understanding the Colab Results.}
+Across all 36 Colab games played by \code{Phat\_v3} in Table~\ref{tab:colab-parity} (24 focused games + 12 round-robin games), \code{Phat\_v3} scored $\mathbf{13\text{W--}0\text{D--}3\text{L}}$ ($\mathbf{81.3\%}$) against Round 1 champion \code{24125014}, $\mathbf{4\text{--}0}$ against \code{24125023}, $2\text{--}0$ vs.\ \code{Phat\_buffed\_3}, $2\text{--}2$ vs.\ \code{24125015}, $1\text{--}1$ vs.\ \code{24125005}, and $1\text{--}3$ against \code{24125009} and \code{24125062}, with $0$ timeouts and $\max t = 0.627$\,s. Still, the 7-bot Colab round-robin honestly showed two limits on slower Xeon CPUs:
+\begin{itemize}
+    \item \textbf{Time-budget trade-off:} Opponents \code{24125015} (\code{0.816\,s}), \code{24125062} (\code{0.807\,s}), \code{24125014} (\code{0.758\,s}), and \code{24125023} (\code{0.762\,s}) use 20--32\% more time per move on Colab than \code{Phat\_v3} (\code{0.616\,s} max, \code{0.444\,s} avg), while \code{24125009} (\code{0.455\,s}) uses a steady node limit and a 170-entry book.
+    \item \textbf{P0 vs.\ P1 difference:} On Colab \code{rr7}, \code{Phat\_v3} went a strong $\mathbf{4\text{--}0\text{--}2}$ as Player 1 (beating \code{24125014} in 82t, \code{24125015} in 72t, \code{24125023} in 68t, and \code{24125005} in 92t), fixing Round 1's P1 weakness. However, it dropped to $1\text{--}0\text{--}5$ as Player 0 when slight Xeon timing shifts led into unbooked lines against \code{009/015/062}. Adding P0 book replies against \code{009/062} or raising \code{TIME\_HARD} to $0.72$\,s is a clear future step.
+\end{itemize}
+
+\subsection{Choosing Between Six Internal Team Candidates}
+
+To pick one official bot from six internal candidates (\code{Phat\_v3}, \code{az\_trap}, \code{az\_agent\_std1}, \code{MSSV}, \code{dtest2}, \code{Chubee}) without being misled by fast local CPUs, we ran a two-stage test on both Local (8 parallel workers) and Google Colab (2 vCPUs, \code{RLIMIT\_AS = 128\,MB}, \code{timeout = 1.0\,s/move}):
+\begin{enumerate}
+    \item \textbf{Stage 1 --- Internal 6-Bot Round-Robin (120 games):} 90 games on Local (3 seeds per pair, 30 games/bot) plus 30 games on Colab (1 seed per pair, 10 games/bot), giving 40 games (max 120 points) per bot.
+    \item \textbf{Stage 2 --- Round 1 Class Field (360 games):} Each of the 6 bots played against all 10 other Round 1 class bots (excluding \code{24125005.py}): 240 games on Local (8 workers, 2 seeds, 40 games/bot) plus 120 games run across 3 separate Colab sessions (\code{r1-shard1..3}, 20 games/bot), giving 60 games (max 180 points) per bot.
+\end{enumerate}
+
+Table~\ref{tab:candidate-selection} shows the full 480-game results. All six bots had zero timeouts, zero invalid moves, and zero errors on both Local and Colab.
+
+\begin{table}[ht!]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Two-Stage Internal Candidate Selection on Local and Official-Spec Colab 2-vCPU (3/1/0 points; 0 TO/Inv/Err for all 6 bots).}
+\label{tab:candidate-selection}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+Bot & Internal Local (30g) & Internal Colab (10g) & Internal Total (40g) & Class R1 Local (40g) & Class R1 Colab (20g) & Class R1 Total (60g) & MaxT Colab & PeakRAM Colab \\
+\midrule
+\textbf{\code{Phat\_v3}} & \textbf{64} (\#1) & \textbf{24} (\#1) & \textbf{88/120} (\#1) & 68 (\#3) & \textbf{54 / 90.0\%} (\#1) & \textbf{122/180} (\#1) & 0.615--0.618s & 58.49--78.23 MB \\
+\code{az\_agent\_std1} & 58 (\#3) & 22 (\#2) & 80/120 (\#2) & 77 (\#2) & 36 / 60.0\% (\#2) & 113/180 (\#3) & 0.566--0.570s & 34.07--36.42 MB \\
+\code{az\_trap} & 60 (\#2) & 8 (\#5) & 68/120 (\#3) & \textbf{78} (\#1) & 36 / 60.0\% (\#3) & 114/180 (\#2) & 0.823--0.824s & 36.56--39.02 MB \\
+\code{MSSV} & 42 (\#5) & 16 (\#3) & 58/120 (\#4) & 51 (\#5) & 33 / 55.0\% (\#4) & 84/180 (\#4) & 0.565--0.576s & 21.06--23.03 MB \\
+\code{dtest2} & 45 (\#4) & 13 (\#4) & 58/120 (\#5) & 58 (\#4) & 18 / 30.0\% (\#5) & 76/180 (\#5) & 0.680--0.718s & 44.46--57.42 MB \\
+\code{Chubee} & 0 (\#6) & 3 (\#6) & 3/120 (\#6) & 15 (\#6) & 6 / 10.0\% (\#6) & 21/180 (\#6) & 0.730--0.771s & 39.32--40.55 MB \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{Main Findings and Final Choice.}
+\begin{enumerate}
+    \item \textbf{Local Ranks Differ from Colab Ranks (\code{2\,vCPU} Effect):} On our fast 8-worker Local machine, \code{az\_trap} (\#1, 78 pts) and \code{az\_agent\_std1} (\#2, 77 pts) beat \code{Phat\_v3} (\#3, 68 pts). When tested sequentially on Colab's 2-vCPU environment, however, \textbf{\code{Phat\_v3} jumped to clear \#1 with 54/60 points (18W--0D--2L, 90.0\%)}, leading both \code{az\_agent\_std1} and \code{az\_trap} (tied at 36/60 = 60.0\%) by $\mathbf{+18}$ points.
+    \item \textbf{Why \code{Phat\_v3} Wins on Colab CPU:}
+    \begin{itemize}
+        \item \emph{High nodes per second:} Mirror Zobrist hashing, TT-first move ordering, Safe LMR, \code{RaceTable}, bitboard witness masks, and search-time \code{gc.disable()} keep search deep even under conservative limits (\code{TIME\_SOFT = 0.52\,s}, \code{TIME\_HARD = 0.65\,s}; \code{AvgT = 0.415\,s}, \code{MaxT = 0.615\,s} in Colab class tests).
+        \item \emph{Beating the strongest class bots:} On Colab shards, \code{Phat\_v3} was the \textbf{only} candidate of the six to beat Round 1 champion \code{24125014} (\code{2--0} on Colab and \code{3--3} total, while the other five lost \code{0--6}). It also scored \code{2--0} on Colab against \code{24125062}, \code{24125001}, \code{24125023}, \code{24125076}, \code{24125085}, \code{23125054}, and \code{24125011}.
+        \item \emph{Safe speed and memory:} \code{az\_trap} hit \code{MaxT = 0.824\,s} on Colab (\code{0.895\,s} locally), near the \code{0.85\,s} warning level, and fell sharply on slower CPUs (\#5 internal Colab, \#3 class Colab). Meanwhile, \code{Phat\_v3} stayed at \code{MaxT <= 0.618\,s} ($\sim 0.38$\,s below 1.0\,s) and \code{PeakRAM <= 78.23\,MB} (well below 128\,MB).
+    \end{itemize}
+    \item \textbf{Tie-Breaking:} For the internal tie at 58/120 pts (\code{MSSV} vs.\ \code{dtest2}), \code{MSSV} takes \#4 thanks to direct H2H dominance (\code{6--0--2}, 18 vs.\ 6 pts), higher Colab rank (\#3 vs.\ \#4), and lower RAM (\code{23.03\,MB} vs.\ \code{57.42\,MB}). For the Colab class tie at 36/60 pts (\code{az\_agent\_std1} vs.\ \code{az\_trap}), \code{az\_agent\_std1} takes \#2 because of its much safer move time (\code{MaxT 0.570\,s} vs.\ \code{0.823\,s}) and lower PeakRAM (\code{34.07\,MB} vs.\ \code{36.56\,MB}).
+    \item \textbf{Final Choice:} We submit \textbf{\code{Phat\_v3}} (\code{24125005.py}) as our official Round 2 entry (\#1 overall internally with 88/120 pts and \#1 against Round 1 class bots with 122/180 pts, 90.0\% on Colab) and keep \textbf{\code{az\_agent\_std1}} as backup (\#2 internal Colab, \#2 class Colab, \code{MaxT = 0.570\,s}, \code{PeakRAM = 34.07\,MB}).
+\end{enumerate}
+
+% ============================================================================
+\section{Anticipation and Robustness}
+% ============================================================================
+
+\subsection{Expected Round 2 Upgrades from Top Opponents}
+Since all teams received the Round 1 code and reports before Round 2, we expect each top team to fix their main weaknesses:
+\begin{enumerate}
+    \item \textbf{\code{24125014}:} Will likely check its Colab losses against us and patch the exact board states where its ply-6/ply-12 book or \code{H53} wall lost to our 8 counter-lines (just like its earlier \code{sp1t35f} $\to$ \code{sp1t35l} fix). It may also add \code{op\_wl} to \code{\_book\_key} and tighten \code{LOCK\_TIME} / extra clock budgets.
+    \item \textbf{\code{24125009}:} Will likely add an exact 0-wall root \code{RaceTable} (to stop \code{leaf} parity errors at \code{depth >= 10}), grow its 170-entry book against \code{24125014}'s and our P0 lines, and raise its node cap slightly toward 0.55--0.60\,s on Colab.
+    \item \textbf{\code{24125023}:} Fixing its single-line bug \code{self.tt = \{\}} (line 729) so the TT stays across turns, limiting \code{reply\_floor} to top-$K$ walls instead of all $\sim 90$ moves, adding \code{gc.disable()}, and building a small opening book would quickly add $+1\text{--}2$ plies on top of its strong 0/1-wall solvers.
+    \item \textbf{\code{24125062}:} Will likely rebalance Player-0 wall spending (\code{P0} went 1--9 in its own Tournament 2), replace fixed Turn 0--7 rules with a mirror opening book, and widen root defense moves.
+    \item \textbf{\code{24125015}:} Will likely replace its risky \code{dS <= dO - 3} 0-wall shortcut with an exact $2 \times 81 \times 81$ endgame table, lower \code{TIME\_HARD} slightly from $0.80$\,s for Colab safety, and add book replies past ply 6.
+\end{enumerate}
+
+\subsection{Off-Book and Timing Robustness Tests}
+If \code{24125014} or other teams patch their openings (or force new early positions), our 8-entry \code{OPENING\_BOOK} will not trigger. Does \code{Phat\_v3} still hold up without its book? Table~\ref{tab:robustness} shows an off-book test using \code{phat-training/gauntlet.py -{}-opening 2 -{}-seed 2026 -{}-max-turns 500} (2 random opening moves skip every standard-start book line).
+
+\begin{table}[ht!]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Off-Book Robustness Test (\code{gauntlet.py -{}-opening 2 -{}-max-turns 500 -{}-seed 2026}, 10 pairs = 20 games per opponent, \code{DRAW\_PT = 1/3}).}
+\label{tab:robustness}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+& \multicolumn{2}{c}{\code{24125005} (Round 1)} & \multicolumn{2}{c}{\code{Phat\_v3} (Round 2)} & & \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+Opponent & W--D--L & Score (1/3) & W--D--L & Score (1/3) & $\Delta$ vs.\ R1 & Main Reason \\
+\midrule
+\code{24125014} & 7--0--13 & 0.35 & 7--0--13 & 0.35 & $+0.00$ & 2,399-entry book + int8 LMR remains strong \\
+\code{24125009} & 6--0--14 & 0.30 & 5--1--14 & 0.27 & $-0.03$ & 75k TD table + \code{cuts()} stays deep off-book \\
+\code{24125023} & 12--2--6 & 0.63 & 10--1--9 & 0.52 & $-0.11$ & Still positive vs.\ Atlas off-book \\
+\code{24125015} & 8--0--12 & 0.40 & \textbf{10--0--10} & \textbf{0.50} & $\mathbf{+0.10}$ & SPSA P1 defense + exact 0-wall solver \\
+\code{24125062} & 8--0--12 & 0.40 & \textbf{11--0--9} & \textbf{0.55} & $\mathbf{+0.15}$ & Dual wall scaling beats P0/P1 mismatch \\
+\midrule
+Total vs.\ Top 5 R1 & 41--2--57 & 0.417 & \textbf{43--2--55} & \textbf{0.437} & $+0.020$ & +2 wins overall off-book \\
+\midrule
+\multicolumn{7}{l}{\textbf{Direct Off-Book H2H (\code{-{}-opening 2}, 20g each):} \code{Phat\_v3} vs.\ \code{24125005}: \textbf{13--0--7} (\textbf{0.65}); \; vs.\ \code{Phat\_buffed\_3}: \textbf{14--0--6} (\textbf{0.70}); \; vs.\ \code{Phat\_v2}: \textbf{11--1--8} (\textbf{0.57}).} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{Robustness Summary.}
+\begin{itemize}
+    \item \textbf{Real engine gain without the book:} When opening books are skipped with \code{-{}-opening 2}, \code{Phat\_v3} still beats Round 1 \code{24125005} ($13\text{--}7$, $0.65$), \code{Phat\_buffed\_3} ($14\text{--}6$, $0.70$), and pre-SPSA \code{Phat\_v2} ($11\text{--}1\text{--}8$, $0.57$). It also improves against the Top-5 pool ($0.417 \to 0.437$), turning losing scores against \code{24125062} ($8\text{--}12 \to 11\text{--}9$) and \code{24125015} ($8\text{--}12 \to 10\text{--}10$) into winning or even scores.
+    \item \textbf{Multi-speed stability:} Unlike single-speed book patches that break under timing changes, all 8 book entries in \code{Phat\_v3} passed both $0.65\times$ and $1.00\times$ tests, scoring $10/10$ across five speed mixes ($0.60\dots 0.85$) vs.\ \code{24125014} and $12\text{W--}0\text{D--}2\text{L}$ in focused Colab tests.
+    \item \textbf{Remaining risk:} If \code{24125014} patches its standard-start losses and \code{24125009}/\code{24125023} fix their zero-wall solver and TT reset, our off-book scores vs.\ \code{24125014} ($0.35$) and \code{24125009} ($0.27$) show that our midgame search still sits slightly behind their offline C/MCTS priors by about half a ply to one ply. Improving \code{QUIET\_SETUP\_ROOT} or training a tiny root wall selector is the best way to close that gap later.
+\end{itemize}
+
+% ============================================================================
+\section{Lessons Learned from Other Teams}
+% ============================================================================
+
+Studying the Top-5 Round 1 submissions taught us five practical ideas that we had not found on our own in Round 1:
+\begin{enumerate}
+    \item \textbf{Solve Zero-Wall Endgames Separately from Search:} In Round 1, we used rough \code{SAFE\_RACE} rules and normal alpha-beta leaves even when 0 walls were left. Seeing \code{24125014}'s \code{\_rt\_table}, \code{24125023}'s 6,561-bit \code{RaceTable} / \code{LastWall}, and \code{24125062}'s DTM table showed that 0-wall Quoridor is small enough to solve \emph{exactly} at the root in milliseconds, preventing pawn-blocking and pass-order errors for good.
+    \item \textbf{Diagonal-Edge Standoffs Make Root \code{PASS} Useful (\code{PLUG\_PASS}):} In Round 1 (\#12--\#13), we removed \code{pass} from search because it increased branching too much. \code{24125014}'s \code{\_plug\_hold} taught us to check \emph{only at the root} if our pawn physically blocks every opponent path (including jumps) so \code{pass} secures at least a draw. This avoids stepping off a winning or drawn blockade with zero extra tree branching.
+    \item \textbf{Player 0 and Player 1 Need Different Weights:} Our Round 1 evaluation used the same weights for both seats (except one small tempo bonus). \code{24125062}'s P0/P1 profiles and \code{24125015}'s root P1 fix showed that Player 1 faces higher trap risk because it moves second ($-1$ tempo). Letting SPSA tune \code{WALL\_MULT\_P1 = 1.1155} and \code{vuln\_p1 = 36.3510} separately quickly improved our P1 results against Top-5 bots.
+    \item \textbf{Keep Small Neural Nets at the Root, Not in Every Leaf:} Both \code{24125009} (turning \code{NN\_R=0} off and using its $354 \to 32$ network only for \code{POL\_K=4} root walls with cached accumulators) and \code{24125062} (1.3\,KB root MLP) reached the same conclusion we saw in Round 1 (\#39--\#41): running a neural net at every search leaf slows Python down too much, while a small root policy finds useful setup walls missed by shortest-path rules.
+    \item \textbf{Tune Against Strong Opponents with Matched Speeds and Multi-Speed Book Checks:} In Round 1, we tuned weights only against our own older bots. Learning from \code{24125014}'s SPSA + C-teacher mining and \code{24125015}'s 6-parameter CRN SPSA showed us to tune directly against diverse Top-5 styles at matched speeds (\code{TIME\_SCALE=0.50} both sides) and verify every opening book move across several timing ratios before saving it.
+\end{enumerate}
+
+% ============================================================================
+\appendix
+\section{Reproducing the Submission and Benchmarks}
+% ============================================================================
+All checks use the unmodified instructor \code{arena.py} and tools:
+\begin{itemize}
+    \item \textbf{Sanity and legality check:} \code{python tools/check\_submission.py} \code{round-2-submission/24125005.py} (6/6 wins vs.\ \code{greedy}, \code{random\_agent}, \code{wall\_builder}; 0 timeouts/invalid/errors; $\max t = 0.611$\,s).
+    \item \textbf{Off-book benchmark:} \code{python phat-training/gauntlet.py <bot> <top5...> -{}-pairs 10}\\ \code{-{}-opening 2 -{}-max-turns 500 -{}-seed 2026 -{}-workers 6}.
+    \item \textbf{Local standard-start Before/After:} \code{arena.run\_match(..., timeout=1.0, max\_turns=500)} over 138 games saved in \code{logs/std\_before\_after.json}.
+    \item \textbf{Colab 2-vCPU verification:} Run on \code{Linux-6.6.159+} (\code{Python 3.13.18}, 2 Intel Xeon vCPUs @ 2.20\,GHz, \code{RLIMIT\_AS = 128\,MB}); peak RSS \code{30.00\,MB}, 0 faults across all 36 Colab parity/round-robin games, saved in \code{logs/colab\_rr7\_summary.json} and \code{phat-training/EXPERIMENTS.md} (\#60--\#62).
+\end{itemize}
+
+\section{Statement on AI Tools and Third-Party Code}
+\begin{itemize}
+    \item AI coding assistants (Claude Code, Gemini / Antigravity) helped refactor the bitboard engine, write SPSA tuning and multi-speed book mining scripts, run Colab/local tests, and draft/edit this report under our team's direct review and supervision.
+    \item All submitted code in \code{24125005.py} uses only the Python 3.9+ standard library and contains no copied source code from classmate submissions; ideas inspired by classmate reports are explained and credited in Sections 1 and 4.
+\end{itemize}
+
+\end{document}
