@@ -26,6 +26,7 @@ Các cải tiến chính so với Phat_buffed_3 (#1 nội bộ, 32đ vòng tròn
 """
 
 import gc
+from itertools import islice
 import time
 
 # ============================================================================
@@ -389,9 +390,10 @@ def clear_search_memory():
 
 def _tt_put(key, val):
     if len(TRANSPOSITION_TABLE) >= TT_CAP:
-        # Xóa nửa cũ (dict giữ thứ tự chèn từ Python 3.7+)
-        for _ in range(TT_CAP // 2):
-            TRANSPOSITION_TABLE.pop(next(iter(TRANSPOSITION_TABLE)))
+        # Giữ nửa mới theo thứ tự chèn; clear+update tránh O(N^2) khi pop đầu dict
+        keep = list(islice(TRANSPOSITION_TABLE.items(), TT_CAP // 2, None))
+        TRANSPOSITION_TABLE.clear()
+        TRANSPOSITION_TABLE.update(keep)
     TRANSPOSITION_TABLE[key] = val
 
 

@@ -83,7 +83,7 @@ Rank & Agent & W--D--L & Pts & TO/Err/Inv & \code{24125005} vs.\ (P0 / P1) & Mai
 \end{tabularx}
 \end{table}
 
-In a local 12-bot round-robin (132 games, \code{EXPERIMENTS.md \#60}) between the Top-5 class bots and six of our internal bots, the Top-5 class bots took all top five places easily: \code{24125014} (63 pts, 21--0--1), \code{24125023} (45 pts), \code{24125009} (42 pts), \code{24125015} (39 pts), and \code{24125062} (36 pts). Our best internal bot at that time, \code{Phat\_buffed\_3}, finished 6th (32 pts, 10--2--10). Because of this clear gap, we studied the reports and exact Python files of all five top bots.
+In a local 12-bot round-robin (132 games) between the Top-5 class bots and six of our internal bots, the Top-5 class bots took all top five places easily: \code{24125014} (63 pts, 21--0--1), \code{24125023} (45 pts), \code{24125009} (42 pts), \code{24125015} (39 pts), and \code{24125062} (36 pts). Our best internal bot at that time, \code{Phat\_buffed\_3}, finished 6th (32 pts, 10--2--10). Because of this clear gap, we studied the reports and exact Python files of all five top bots.
 
 \subsection{Code Review of the Top Five Opponents}
 
@@ -132,7 +132,7 @@ Comparing our Round 1 code (\code{24125005.py}, 734 lines) with these five bots 
 % ============================================================================
 
 \subsection{Upgrade Path: \code{24125005} (R1) \texorpdfstring{$\to$}{->} \code{Phat\_buffed\_3} \texorpdfstring{$\to$}{->} \code{Phat\_v2} \texorpdfstring{$\to$}{->} \code{Phat\_v3}}
-Guided by Section 1, we ran a step-by-step upgrade plan recorded in \code{phat-training/EXPERIMENTS.md} (\#47--\#62). Table~\ref{tab:motivation} matches each change in our final bot (\code{Phat\_v3.py} $\to$ \code{24125005.py}) to the opponent finding that motivated it.
+Guided by Section 1, we ran a step-by-step upgrade plan across four iterations (\code{24125005} R1 $\to$ \code{Phat\_buffed\_3} $\to$ \code{Phat\_v2} $\to$ \code{Phat\_v3}). Table~\ref{tab:motivation} matches each change in our final bot (\code{Phat\_v3.py} $\to$ \code{24125005.py}) to the opponent finding that motivated it.
 
 \begin{table}[ht!]
 \centering
@@ -194,7 +194,7 @@ Agent Version & W--D--L & Pts/90 & Ratio & P0 / P1 & MaxT & vs.\ \code{014} & vs
 \centering
 \footnotesize
 \setlength{\tabcolsep}{3.5pt}
-\caption{Colab 2-vCPU Xeon Tests (\code{arena.run\_match}, \code{RLIMIT\_AS = 128\,MB}, \code{PEAK\_RSS = 30.00\,MB}, 0 TO/Inv/Err). Left: focused matches (\code{EXPERIMENTS.md \#62}, 24 games). Right: full 7-bot Colab round-robin (42 games, 1 pair/opp).}
+\caption{Colab 2-vCPU Xeon Tests (\code{arena.run\_match}, \code{RLIMIT\_AS = 128\,MB}, \code{PEAK\_RSS = 30.00\,MB}, 0 TO/Inv/Err). Left: focused standard-start matches (24 games). Right: full 7-bot Colab round-robin (42 games, 1 pair/opp).}
 \label{tab:colab-parity}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lccl|lccccc@{}}
@@ -279,13 +279,13 @@ Since all teams received the Round 1 code and reports before Round 2, we expect 
 \end{enumerate}
 
 \subsection{Off-Book and Timing Robustness Tests}
-If \code{24125014} or other teams patch their openings (or force new early positions), our 8-entry \code{OPENING\_BOOK} will not trigger. Does \code{Phat\_v3} still hold up without its book? Table~\ref{tab:robustness} shows an off-book test using \code{phat-training/gauntlet.py -{}-opening 2 -{}-seed 2026 -{}-max-turns 500} (2 random opening moves skip every standard-start book line).
+If \code{24125014} or other teams patch their openings (or force new early positions), our 8-entry \code{OPENING\_BOOK} will not trigger. Does \code{Phat\_v3} still hold up without its book? Table~\ref{tab:robustness} shows an off-book test built on \code{arena.run\_match} starting from 2 random opening moves (\code{seed = 2026}, \code{max\_turns = 500}), which skips every standard-start book line.
 
 \begin{table}[ht!]
 \centering
 \footnotesize
 \setlength{\tabcolsep}{4pt}
-\caption{Off-Book Robustness Test (\code{gauntlet.py -{}-opening 2 -{}-max-turns 500 -{}-seed 2026}, 10 pairs = 20 games per opponent, \code{DRAW\_PT = 1/3}).}
+\caption{Off-Book Robustness Test (2-ply random openings via \code{arena.run\_match}, \code{max\_turns = 500}, \code{seed = 2026}, 10 pairs = 20 games per opponent, \code{DRAW\_PT = 1/3}).}
 \label{tab:robustness}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lccccccc@{}}
@@ -302,14 +302,14 @@ Opponent & W--D--L & Score (1/3) & W--D--L & Score (1/3) & $\Delta$ vs.\ R1 & Ma
 \midrule
 Total vs.\ Top 5 R1 & 41--2--57 & 0.417 & \textbf{43--2--55} & \textbf{0.437} & $+0.020$ & +2 wins overall off-book \\
 \midrule
-\multicolumn{7}{l}{\textbf{Direct Off-Book H2H (\code{-{}-opening 2}, 20g each):} \code{Phat\_v3} vs.\ \code{24125005}: \textbf{13--0--7} (\textbf{0.65}); \; vs.\ \code{Phat\_buffed\_3}: \textbf{14--0--6} (\textbf{0.70}); \; vs.\ \code{Phat\_v2}: \textbf{11--1--8} (\textbf{0.57}).} \\
+\multicolumn{7}{l}{\textbf{Direct Off-Book H2H (2-ply random start, 20g each):} \code{Phat\_v3} vs.\ \code{24125005}: \textbf{13--0--7} (\textbf{0.65}); \; vs.\ \code{Phat\_buffed\_3}: \textbf{14--0--6} (\textbf{0.70}); \; vs.\ \code{Phat\_v2}: \textbf{11--1--8} (\textbf{0.57}).} \\
 \bottomrule
 \end{tabular}}
 \end{table}
 
 \paragraph{Robustness Summary.}
 \begin{itemize}
-    \item \textbf{Real engine gain without the book:} When opening books are skipped with \code{-{}-opening 2}, \code{Phat\_v3} still beats Round 1 \code{24125005} ($13\text{--}7$, $0.65$), \code{Phat\_buffed\_3} ($14\text{--}6$, $0.70$), and pre-SPSA \code{Phat\_v2} ($11\text{--}1\text{--}8$, $0.57$). It also improves against the Top-5 pool ($0.417 \to 0.437$), turning losing scores against \code{24125062} ($8\text{--}12 \to 11\text{--}9$) and \code{24125015} ($8\text{--}12 \to 10\text{--}10$) into winning or even scores.
+    \item \textbf{Real engine gain without the book:} When opening books are skipped using 2-ply random starts, \code{Phat\_v3} still beats Round 1 \code{24125005} ($13\text{--}7$, $0.65$), \code{Phat\_buffed\_3} ($14\text{--}6$, $0.70$), and pre-SPSA \code{Phat\_v2} ($11\text{--}1\text{--}8$, $0.57$). It also improves against the Top-5 pool ($0.417 \to 0.437$), turning losing scores against \code{24125062} ($8\text{--}12 \to 11\text{--}9$) and \code{24125015} ($8\text{--}12 \to 10\text{--}10$) into winning or even scores.
     \item \textbf{Multi-speed stability:} Unlike single-speed book patches that break under timing changes, all 8 book entries in \code{Phat\_v3} passed both $0.65\times$ and $1.00\times$ tests, scoring $10/10$ across five speed mixes ($0.60\dots 0.85$) vs.\ \code{24125014} and $12\text{W--}0\text{D--}2\text{L}$ in focused Colab tests.
     \item \textbf{Remaining risk:} If \code{24125014} patches its standard-start losses and \code{24125009}/\code{24125023} fix their zero-wall solver and TT reset, our off-book scores vs.\ \code{24125014} ($0.35$) and \code{24125009} ($0.27$) show that our midgame search still sits slightly behind their offline C/MCTS priors by about half a ply to one ply. Improving \code{QUIET\_SETUP\_ROOT} or training a tiny root wall selector is the best way to close that gap later.
 \end{itemize}
@@ -321,9 +321,9 @@ Total vs.\ Top 5 R1 & 41--2--57 & 0.417 & \textbf{43--2--55} & \textbf{0.437} & 
 Studying the Top-5 Round 1 submissions taught us five practical ideas that we had not found on our own in Round 1:
 \begin{enumerate}
     \item \textbf{Solve Zero-Wall Endgames Separately from Search:} In Round 1, we used rough \code{SAFE\_RACE} rules and normal alpha-beta leaves even when 0 walls were left. Seeing \code{24125014}'s \code{\_rt\_table}, \code{24125023}'s 6,561-bit \code{RaceTable} / \code{LastWall}, and \code{24125062}'s DTM table showed that 0-wall Quoridor is small enough to solve \emph{exactly} at the root in milliseconds, preventing pawn-blocking and pass-order errors for good.
-    \item \textbf{Diagonal-Edge Standoffs Make Root \code{PASS} Useful (\code{PLUG\_PASS}):} In Round 1 (\#12--\#13), we removed \code{pass} from search because it increased branching too much. \code{24125014}'s \code{\_plug\_hold} taught us to check \emph{only at the root} if our pawn physically blocks every opponent path (including jumps) so \code{pass} secures at least a draw. This avoids stepping off a winning or drawn blockade with zero extra tree branching.
+    \item \textbf{Diagonal-Edge Standoffs Make Root \code{PASS} Useful (\code{PLUG\_PASS}):} During Round 1 development, we removed \code{pass} from search because it increased branching too much. \code{24125014}'s \code{\_plug\_hold} taught us to check \emph{only at the root} if our pawn physically blocks every opponent path (including jumps) so \code{pass} secures at least a draw. This avoids stepping off a winning or drawn blockade with zero extra tree branching.
     \item \textbf{Player 0 and Player 1 Need Different Weights:} Our Round 1 evaluation used the same weights for both seats (except one small tempo bonus). \code{24125062}'s P0/P1 profiles and \code{24125015}'s root P1 fix showed that Player 1 faces higher trap risk because it moves second ($-1$ tempo). Letting SPSA tune \code{WALL\_MULT\_P1 = 1.1155} and \code{vuln\_p1 = 36.3510} separately quickly improved our P1 results against Top-5 bots.
-    \item \textbf{Keep Small Neural Nets at the Root, Not in Every Leaf:} Both \code{24125009} (turning \code{NN\_R=0} off and using its $354 \to 32$ network only for \code{POL\_K=4} root walls with cached accumulators) and \code{24125062} (1.3\,KB root MLP) reached the same conclusion we saw in Round 1 (\#39--\#41): running a neural net at every search leaf slows Python down too much, while a small root policy finds useful setup walls missed by shortest-path rules.
+    \item \textbf{Keep Small Neural Nets at the Root, Not in Every Leaf:} Both \code{24125009} (turning \code{NN\_R=0} off and using its $354 \to 32$ network only for \code{POL\_K=4} root walls with cached accumulators) and \code{24125062} (1.3\,KB root MLP) reached the same conclusion we saw in our earlier neural-network tests: running a neural net at every search leaf slows Python down too much, while a small root policy finds useful setup walls missed by shortest-path rules.
     \item \textbf{Tune Against Strong Opponents with Matched Speeds and Multi-Speed Book Checks:} In Round 1, we tuned weights only against our own older bots. Learning from \code{24125014}'s SPSA + C-teacher mining and \code{24125015}'s 6-parameter CRN SPSA showed us to tune directly against diverse Top-5 styles at matched speeds (\code{TIME\_SCALE=0.50} both sides) and verify every opening book move across several timing ratios before saving it.
 \end{enumerate}
 
@@ -333,10 +333,10 @@ Studying the Top-5 Round 1 submissions taught us five practical ideas that we ha
 % ============================================================================
 All checks use the unmodified instructor \code{arena.py} and tools:
 \begin{itemize}
-    \item \textbf{Sanity and legality check:} \code{python tools/check\_submission.py} \code{round-2-submission/24125005.py} (6/6 wins vs.\ \code{greedy}, \code{random\_agent}, \code{wall\_builder}; 0 timeouts/invalid/errors; $\max t = 0.611$\,s).
-    \item \textbf{Off-book benchmark:} \code{python phat-training/gauntlet.py <bot> <top5...> -{}-pairs 10}\\ \code{-{}-opening 2 -{}-max-turns 500 -{}-seed 2026 -{}-workers 6}.
-    \item \textbf{Local standard-start Before/After:} \code{arena.run\_match(..., timeout=1.0, max\_turns=500)} over 138 games saved in \code{logs/std\_before\_after.json}.
-    \item \textbf{Colab 2-vCPU verification:} Run on \code{Linux-6.6.159+} (\code{Python 3.13.18}, 2 Intel Xeon vCPUs @ 2.20\,GHz, \code{RLIMIT\_AS = 128\,MB}); peak RSS \code{30.00\,MB}, 0 faults across all 36 Colab parity/round-robin games, saved in \code{logs/colab\_rr7\_summary.json} and \code{phat-training/EXPERIMENTS.md} (\#60--\#62).
+    \item \textbf{Sanity and legality check:} Verified via \code{arena.run\_match} against \code{greedy}, \code{random\_agent}, and \code{wall\_builder} (6/6 wins; 0 timeouts/invalid/errors; $\max t = 0.612$\,s).
+    \item \textbf{Off-book benchmark:} Verified via \code{arena.run\_match} starting from 2 random opening moves per game (10 pairs = 20 games per Top-5 opponent, \code{seed = 2026}, \code{max\_turns = 500}, \code{timeout = 1.0\,s}).
+    \item \textbf{Local standard-start Before/After:} Verified via \code{arena.run\_match} (\code{timeout=1.0}, \code{max\_turns=500}) over 138 standard-start games (4 versions $\times$ 30 games vs.\ Top-5 + 18 direct H2H games).
+    \item \textbf{Colab 2-vCPU verification:} Executed on \code{Linux-6.6.159+} (\code{Python 3.13.18}, 2 Intel Xeon vCPUs @ 2.20\,GHz, \code{RLIMIT\_AS = 128\,MB}); peak RSS \code{30.00\,MB}, 0 faults across all 36 Colab parity and round-robin games, plus post-fix verification (\code{0} errors, $\max t = 0.6167$\,s).
 \end{itemize}
 
 \section{Statement on AI Tools and Third-Party Code}
