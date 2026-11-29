@@ -290,8 +290,9 @@ tie), not its walls.
         returns the legal move with the smallest arena-provided distance, never an exception.
   \item No global state is required.
   \item The file is 514\,KB, most of it the embedded network. Import takes \SI{0.09}{\second}
-        and the peak memory of the whole Python process is 36\,MB (limit 128\,MB).
+        and the peak memory of the whole Python process is about 40\,MB (limit 128\,MB).
   \item The longest move measured through the arena is \SI{0.828}{\second} on our laptop, with
-        a \SI{0.8}{\second} budget, and no timeout occurred in more than 600 games against the
-        class bots.
+        a \SI{0.8}{\second} budget. In about 650 arena games against the class bots there was one
+        timeout, in a run with six games in parallel on the laptop; games played one at a time
+        had none.
 \end{itemize}

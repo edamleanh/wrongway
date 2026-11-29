@@ -163,7 +163,7 @@ together with the root policy, raised our score against the ten trial-round bots
 run slower. With random openings, which imitate opponents that change their code, the gain over the
 previous version shrinks to 0.59 against 0.53. Fences of three or more walls remain our main
 weakness.
-The process is logged as 54 numbered experiments covering more than 100 hand-designed variants,
+The process is logged as 56 numbered experiments covering more than 100 hand-designed variants,
 about 500 evolutionary weight mutants and several learning runs. Ideas that did not survive
 measurement are reported too; at this stage even a 2-second search proved no stronger than the
 0.8-second one.
@@ -522,15 +522,16 @@ tie), not its walls.
         returns the legal move with the smallest arena-provided distance, never an exception.
   \item No global state is required.
   \item The file is 514\,KB, most of it the embedded network. Import takes \SI{0.09}{\second}
-        and the peak memory of the whole Python process is 36\,MB (limit 128\,MB).
+        and the peak memory of the whole Python process is about 40\,MB (limit 128\,MB).
   \item The longest move measured through the arena is \SI{0.828}{\second} on our laptop, with
-        a \SI{0.8}{\second} budget, and no timeout occurred in more than 600 games against the
-        class bots.
+        a \SI{0.8}{\second} budget. In about 650 arena games against the class bots there was one
+        timeout, in a run with six games in parallel on the laptop; games played one at a time
+        had none.
 \end{itemize}
 \section{Development process}
 \label{sec:process}
 
-Development was organised as a sequence of numbered experiments (\#1--\#54) recorded in an
+Development was organised as a sequence of numbered experiments (\#1--\#56) recorded in an
 experiment log (\code{training/EXPERIMENTS.md}). Each entry records the hypothesis, the variants,
 the measured numbers and the decision. Rejected ideas are logged too, so they are not retried.
 \Cref{tab:versions} lists the versions that were adopted. Scores are
@@ -623,7 +624,7 @@ The results for $s = 1.0 / 1.2 / 1.4$:
 $s=1.4$ only exploits one style, at a cost against Hard. $s=1.2$ fixes the weakness without a
 measurable loss elsewhere (0.966 vs 0.969 against eight other bots), so it was adopted.
 
-\subsection{After the trial round (\#46--\#54)}
+\subsection{After the trial round (\#46--\#56)}
 \label{sec:trial-dev}
 After the trial round every candidate was measured against the ten other teams' bots (``class
 bots''): standard start, both sides, every bot with its own time budget, four repetitions,
@@ -716,7 +717,7 @@ and the team can explain it. The pipeline was:
 
 \paragraph{Scale.}
 \begin{itemize}
-  \item 54 logged experiments containing more than 100 hand-designed variants.
+  \item 56 logged experiments containing more than 100 hand-designed variants.
   \item Five evolution runs: 86 generations of 6 mutants, i.e.\ about 500 weight vectors, each
         judged on several dozen games.
   \item Three TD-leaf runs (14\,400, 4\,000 and 4\,000 self-play games).
@@ -1108,7 +1109,9 @@ against Hard.
         in the race but still held 3 walls, and the opponent, 2--6 steps from its goal, moved back
         and forth instead of running into them. A draw is therefore a point saved, not lost, so
         we did not add a ``contempt'' term that would make the agent avoid draws.
-  \item No timeout, error or illegal action occurred in any game.
+  \item No error or illegal action occurred in any game. There was one timeout in about 650
+        arena games, when six games ran in parallel on the laptop; none when games ran one at a
+        time.
 \end{itemize}
 
 \subsection{Results of the v9 engine before the trial round}

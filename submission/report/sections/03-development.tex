@@ -1,7 +1,7 @@
 \section{Development process}
 \label{sec:process}
 
-Development was organised as a sequence of numbered experiments (\#1--\#54) recorded in an
+Development was organised as a sequence of numbered experiments (\#1--\#56) recorded in an
 experiment log (\code{training/EXPERIMENTS.md}). Each entry records the hypothesis, the variants,
 the measured numbers and the decision. Rejected ideas are logged too, so they are not retried.
 \Cref{tab:versions} lists the versions that were adopted. Scores are
@@ -94,7 +94,7 @@ The results for $s = 1.0 / 1.2 / 1.4$:
 $s=1.4$ only exploits one style, at a cost against Hard. $s=1.2$ fixes the weakness without a
 measurable loss elsewhere (0.966 vs 0.969 against eight other bots), so it was adopted.
 
-\subsection{After the trial round (\#46--\#54)}
+\subsection{After the trial round (\#46--\#56)}
 \label{sec:trial-dev}
 After the trial round every candidate was measured against the ten other teams' bots (``class
 bots''): standard start, both sides, every bot with its own time budget, four repetitions,
@@ -187,7 +187,7 @@ and the team can explain it. The pipeline was:
 
 \paragraph{Scale.}
 \begin{itemize}
-  \item 54 logged experiments containing more than 100 hand-designed variants.
+  \item 56 logged experiments containing more than 100 hand-designed variants.
   \item Five evolution runs: 86 generations of 6 mutants, i.e.\ about 500 weight vectors, each
         judged on several dozen games.
   \item Three TD-leaf runs (14\,400, 4\,000 and 4\,000 self-play games).
