@@ -45,14 +45,18 @@ All code in the submitted file was written by our team, with the help of an AI c
   \item A reproducible evaluation protocol: paired side-swapped games, random openings plus
         standard starts, and simulated grading-machine speed. With it we judged roughly 100
         hand-designed variants and about 500 evolved mutants (\cref{sec:pipeline,sec:evaluation}).
-  \item After the class trial round: an analysis of our losses against the other teams' bots,
-        and two additions that fix the main failure, a root policy network
-        (\cref{sec:policy}) and two-wall trap candidates (\cref{sec:traps}). Against the ten
-        trial-round bots the score rose from 0.52 to 0.74 (\cref{sec:after-trial,sec:final}).
+  \item After the class trial round: an analysis of the ten other teams' agents (their code,
+        reports and games), the changes it motivated, a robustness check against changed
+        opponents, and the ideas we learned from them (\cref{sec:after-trial}). The main change,
+        two-wall trap candidates (\cref{sec:traps}), together with a root policy network
+        (\cref{sec:policy}), raised our score against the ten trial-round bots from 0.52 to 0.74
+        (\cref{sec:final}).
 \end{itemize}
 
 \paragraph{Roadmap.}
 \Cref{sec:agent} explains the agent (requirement~1 of the brief).
 \Cref{sec:process} describes the development process and the AI-assisted variant pipeline
-(requirement~2). \Cref{sec:evaluation} gives the evaluation method and results (requirement~3).
+(requirement~2). \Cref{sec:after-trial} covers the second stage: opponent analysis, changes and
+their rationale, anticipation and robustness, and lessons learned from other teams.
+\Cref{sec:evaluation} gives the evaluation method and results (requirement~3).
 \Cref{sec:conclusion} discusses limitations and concludes.

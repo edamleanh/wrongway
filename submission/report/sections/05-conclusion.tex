@@ -11,7 +11,9 @@ The measurable gains came from four sources:
   \item after the trial round, \emph{widening what the search considers}: quiet walls that
         prepare two-wall traps, together with a root policy network learned from our own games.
 \end{itemize}
-Each of these fixed a concrete, reproducible failure. Learning the evaluation with TD-leaf gave
+Each of these fixed a concrete, reproducible failure. The last one came from studying the other
+teams' agents: their games showed the failure and their code showed its mechanism
+(\cref{sec:opp-analysis}). Learning the evaluation with TD-leaf gave
 an interpretable evaluation of equal strength rather than a stronger one. Under this search
 regime, adding more static information to the evaluation did not change results (\#35, \#37,
 \#38).
@@ -44,9 +46,9 @@ invisible at any depth.
         failure modes (traps, quiet walls) rather than particular opponents, and we did not
         build anything that recognises a specific bot.
   \item \emph{Known weaknesses.} The agent is weaker as second player (0.57 against the class
-        bots), still over-values held walls when no wall can slow the opponent (failure mode~2
-        of \cref{sec:after-trial}). Trap search covers pairs of walls only; fences of three or more walls can still surprise
-        it.
+        bots), still over-values held walls when no wall can slow the opponent (finding
+        \ref{f:hoard} of \cref{sec:opp-analysis}). Trap search covers pairs of walls only; fences
+        of three or more walls, as built by 24125001 and 24125085, can still surprise it.
 \end{itemize}
 
 \paragraph{Conclusion.}
