@@ -755,7 +755,7 @@ v10 (all 42 games it played against the bot, including the multi-branch test).
 \centering\scriptsize
 \caption{The ten other teams' trial-round agents. Rank = trial-round rank. ``v8'': our two
 trial-round games (W = win, L = loss). ``v9'', ``v10'': our score against the bot (v9: 8
-games; v10: 42 games).}
+games; v10: 42 games). ``l.\,$n$'' = line $n$ of the team's published trial-round file.}
 \label{tab:oppanalysis}
 \setlength{\tabcolsep}{3pt}
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.105\linewidth}
@@ -765,61 +765,61 @@ Team (rank) & Approach and key code & Strengths / weaknesses we found & v8 & v9 
 \midrule
 24125014 (1) & PVS alpha-beta with LMR; an int8 policy network decides which moves are searched
 shallower; an opening book of 2\,399 positions computed offline by a C port of the engine
-(\code{\_book\_action}); \code{\_lock\_guard} blocks a wall that would lock it in; exact race
-table when walls run out (\code{\_rt\_race}).
+(\code{\_book\_action}~(l.\,4436)); \code{\_lock\_guard}~(l.\,1949) blocks a wall that would lock it in; exact race
+table when walls run out (\code{\_rt\_race}~(l.\,4631)).
 & Strongest bot. Its opening moves come from a search about 50$\times$ deeper than ours, and we
 never beat it as second player. Outside the book it is a normal 0.55--\SI{0.75}{\second} search.
 & LL & 0.00 & 0.17 \\
 24125009 (2) & Python search plus a small network distilled from C++/Rust ``teacher'' engines
-(\code{nn\_policy}, \code{table\_eval}); opening book (\code{book\_move}); scripted wall
-plans (\code{setup\_walls}, \code{policy\_walls}).
+(\code{nn\_policy}~(l.\,518), \code{table\_eval}~(l.\,532)); opening book (\code{book\_move}~(l.\,1187)); scripted wall
+plans (\code{setup\_walls}~(l.\,1097), \code{policy\_walls}~(l.\,1128)).
 & Beat v9 in all 8 games. Weakness: it does not anticipate a quiet wall. In our standard-start
 wins we play a wall that costs it nothing (H50, $+0$) and close the trap two moves later (H35,
 $+3$; as second player H40, $+9$). With random openings we score only 0.25
 (\cref{sec:opp-robust}).
 & WL & 0.00 & 0.90 \\
 24125023 (3) & Bitboards; ranks walls by route pressure on the shortest-path DAG
-(\code{route\_pressure}, \code{ranked\_actions}); a two-ply screen of the root moves
-(\code{reply\_floor}); retrograde solvers for the end game (\code{RaceTable},
-\code{LastWall}).
+(\code{route\_pressure}~(l.\,238), \code{ranked\_actions}~(l.\,319)); a two-ply screen of the root moves
+(\code{reply\_floor}~(l.\,569)); retrograde solvers for the end game (\code{RaceTable}~(l.\,409),
+\code{LastWall}~(l.\,467)).
 & Exact end games. The trap search raised our score from 0.50 to 0.63, but as second player
 we still score only 0.45.
 & WW & 0.50 & 0.63 \\
 24125062 (4) & Separate value tables for first and second player
-(\code{\_activate\_side\_profile}); PVS; candidate walls on \emph{all} shortest paths
-(\code{all\_shortest\_path\_walls}); a 1.3\,KB wall-policy network; two-wall set-ups
-(\code{\_two\_wall\_setups}).
+(\code{\_activate\_side\_profile}~(l.\,395)); PVS; candidate walls on \emph{all} shortest paths
+(\code{all\_shortest\_path\_walls}~(l.\,816)); a 1.3\,KB wall-policy network; two-wall set-ups
+(\code{\_two\_wall\_setups}~(l.\,1061)).
 & By its report, as second player it builds lateral barriers early. Our trap search turned
 this opponent around (0.25 $\to$ 0.81).
 & WL & 0.25 & 0.81 \\
 24125015 (6) & PVS with LMR; SPSA-tuned evaluation with a ``trap potential'' term at the leaf
-(\code{two\_contacts}); special cut-offs when no walls are left.
+(\code{two\_contacts}~(l.\,303)); special cut-offs when no walls are left.
 & Strong when it moves first: as second player we score only 0.33 (0.93 as first).
 & WL & 0.00 & 0.63 \\
-24125085 (7) & Same code family as 24125001/24125062: \code{all\_shortest\_path\_walls},
-\code{\_two\_wall\_setups}, \code{\_defensive\_walls}, \code{pvs\_search} and a zero-wall
+24125085 (7) & Same code family as 24125001/24125062: \code{all\_shortest\_path\_walls}~(l.\,461),
+\code{\_two\_wall\_setups}~(l.\,688), \code{\_defensive\_walls}~(l.\,614), \code{pvs\_search}~(l.\,1501) and a zero-wall
 table.
 & Fences our \emph{goal row} with walls that cost nothing at first (H05, H07), then closes them.
 When it is ahead but we still hold walls, it moves back and forth until the 500-turn draw.
 Our worst opponent.
 & WL & 0.62 & 0.38 \\
 24125076 (8) & Negamax; one pass over the shortest-path DAG gives the candidate walls
-(\code{\_dag\_walls}); non-linear value of held walls (\code{WALL\_VAL}); a jump-parity term
-(\code{\_head\_on\_bonus}).
+(\code{\_dag\_walls}~(l.\,271)); non-linear value of held walls (\code{WALL\_VAL}~(l.\,35)); a jump-parity term
+(\code{\_head\_on\_bonus}~(l.\,342)).
 & Beat v8 twice in the trial round (v8 had only \SI{0.55}{\second}), but lost all 50 of its
 games against v9 and v10.
 & LL & 1.00 & 1.00 \\
-24125001 (9) & Same family as 24125085, plus root checks of each two-wall set-up's follow-up
-(\code{\_audit\_root\_wall}, \code{\_audit\_root\_pawn}).
+24125001 (9) & Same family as 24125085 (\code{\_two\_wall\_setups}~(l.\,679)), plus root checks of each two-wall
+set-up's follow-up (\code{\_audit\_root\_wall}~(l.\,1133), \code{\_audit\_root\_pawn}~(l.\,1198)).
 & Builds fences of three or more walls that cost nothing at first (V43, V22, H37, then $+4$,
 $+3$, $+4$), beyond our two-wall horizon. We score 0.12 as second player.
 & WW & 0.88 & 0.32 \\
-23125054 (10) & MCTS--minimax hybrid: UCT with a minimax term (\code{select\_child}), short
-greedy rollouts (\code{rollout}), tree reuse (\code{reuse\_root}).
+23125054 (10) & MCTS--minimax hybrid: UCT with a minimax term (\code{select\_child}~(l.\,447)), short
+greedy rollouts (\code{rollout}~(l.\,487)), tree reuse (\code{reuse\_root}~(l.\,583)).
 & Too few simulations in one second of Python: it does not see wall threats.
 & WW & 0.94 & 0.98 \\
 24125011 (11) & MCTS with heuristic rollouts; alpha-beta only when no walls are left
-(\code{solve\_wallless\_endgame}).
+(\code{solve\_wallless\_endgame}~(l.\,516)).
 & Same weakness as 23125054; 0 points in the trial round.
 & WW & 1.00 & 0.93 \\
 \bottomrule
@@ -836,8 +836,8 @@ greedy rollouts (\code{rollout}), tree reuse (\code{reuse\_root}).
         The code shows where these traps come from. \code{\_two\_wall\_setups} in 24125001,
         24125062 and 24125085 looks for a first wall that does not lengthen its own path and
         lengthens ours by at most one step. It keeps the wall if a second wall would then cost us
-        at least three more steps than it costs them. Our move generator (\code{children},
-        \cref{sec:search}) dropped every wall that did not slow the opponent at once, so the
+        at least three more steps than it costs them. Our move generator (\code{children}, \cref{sec:search}; the test
+        \code{if dq2 <= dist[q]: continue} at l.\,506 of our trial-round file) dropped every wall that did not slow the opponent at once, so the
         first wall of such a pair was never searched, at any depth.
   \item\label{f:goal} \emph{Fences at the end of the path.} 24125085 and 24125001 build these
         walls next to our goal row, at the end of our shortest path rather than in front of
@@ -966,8 +966,9 @@ The tests below are meant to show whether the new agent would still hold up.
 Ideas we had not thought of ourselves, and what we did with each:
 \begin{itemize}
   \item \textbf{Generate walls from \emph{all} shortest paths and from walls already on the
-        board} (24125001/24125062/24125085, \code{all\_shortest\_path\_walls},
-        \code{\_add\_local\_walls}). We considered only one shortest path. Tried in \#49: it
+        board}: \code{all\_shortest\_path\_walls} in 24125001, 24125062 and 24125085, and
+        \code{\_add\_local\_walls} in 24125062 and 24125085. We considered only one shortest path.
+        Tried in \#49: it
         changed which side we are strong on but not the total.
   \item \textbf{The quiet first wall of a trap} (\code{\_two\_wall\_setups}). This idea was not
         new to us: we had tried a trap search before (\#25) and dropped it. The trial-round games
@@ -1294,10 +1295,13 @@ All commands run from the project root. The arena code is the instructor's, unmo
         reviewed all submitted code and can explain every part of it.
   \item No code from other students or from third-party programs is included in the
         submission.
-  \item After the trial round the instructor published all teams' trial submissions. We used
-        them as test opponents (unmodified, except the time constants in the multi-branch test)
-        and analysed the games we lost against them. The two-wall trap search goes back to our
-        own experiment \#25 and was re-implemented after analysing those lost games.
+  \item After the trial round the instructor published all teams' trial submissions and
+        reports. We used the submissions as test opponents (unmodified, except the time constants
+        in the multi-branch test), analysed the games we lost against them, and read their code
+        and reports for the opponent analysis of \cref{sec:after-trial}. Ideas taken from them are
+        credited there (\cref{sec:opp-lessons}); the submitted file contains no code from these
+        submissions. The two-wall trap search goes back to our own
+        experiment \#25 and was re-implemented after analysing those lost games.
   \item The wrongway.app Hard AI was run only offline, for private testing, with the permission
         of its author; its code is not distributed with this work.
   \item The MCTS program of \citet{gorisanson} (MIT licence) was used only as a test opponent.
