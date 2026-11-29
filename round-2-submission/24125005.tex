@@ -88,33 +88,72 @@ In a local 12-bot round-robin (132 games) between the Top-5 class bots and six o
 \subsection{Code Review of the Top Five Opponents}
 
 \subsubsection{\code{24125014} (\code{sp1t35l}, Rank 1 --- 4,859 lines)}
+\noindent\textbf{Design and strengths:}
 \begin{itemize}
-    \item \textbf{Design and strengths:} Uses a fast bitboard search (\code{\_bfs}, \code{\_search}, lines 384--400 and 574+) with cached wall distance maps (\code{\_FC}, \code{\_DC}), Zobrist transposition table (TT), PVS, aspiration windows, killer/history move ordering, and \code{gc.disable()} inside \code{choose\_action} (lines 4848--4859). Its biggest advantages come from four parts: (1) a 2,399-entry mirror-aware opening book (\code{\_BOOK\_TEXT}, \code{\_book\_key}, \code{\_book\_action}, lines 4425--4456) built offline by a $25\times$-faster C program searching 1,000,000 nodes per move plus Colab loss mining; (2) a pure-Python int8 neural policy (\code{\_init\_policy}, \code{plogits}, \code{porder}, lines 331--361 and 641--708) that guides LMR ($\sim$30\% fewer nodes at the same depth); (3) an exact root zero-wall endgame table (\code{\_rt\_table}, \code{\_rt\_race}, lines 4575--4661); and (4) anti-draw and anti-trap checks (\code{\_plug\_hold}, lines 4674--4703; \code{\_lock\_guard} with \code{\_op\_gate}, lines 1949--1975 and 4709--4723; \code{\_VISITS} repeat penalty, lines 4787--4796).
-    \item \textbf{Weaknesses:} First, \code{\_book\_key} (line 4428) hashes \code{(seat, mp, op, my\_wl,} \code{"".join(sorted(toks)))}, so it leaves out the opponent's wall count and locks in fixed lines (such as \code{H53} at P0 ply 6 after earlier timing fixes). Once we find a forced path that leaves its book or reaches a bad line, \code{24125014} falls into the same loss unless move timing changes its line. Second, its leaf score uses Texel-fitted distance and wall tables without extra Player-1 defense weights, and strong policy LMR (\code{POLICY\_GAP1=1.977}, \code{POLICY\_GAP2=3.827}) can skip quiet setup walls outside the book. Third, its extra time budget goes up to \code{0.75\,s} soft / \code{0.80\,s} hard (slowest Colab move reported as \code{0.78\,s}), and \code{\_lock\_guard} spends extra clock time before search when \code{still >= 4} and \code{home <= 2}.
+    \item \textbf{Fast bitboard PVS core:} Uses bitboard BFS (\code{\_bfs}, \code{\_search}, lines 384--400 and 574+) with cached distance maps (\code{\_FC}, \code{\_DC}), Zobrist TT, aspiration windows, killer/history ordering, and \code{gc.disable()} inside \code{choose\_action} (lines 4848--4859).
+    \item \textbf{2,399-entry offline C book:} Mirror-aware book (\code{\_BOOK\_TEXT}, \code{\_book\_key}, \code{\_book\_action}, lines 4425--4456) built by a $25\times$-faster C search (1,000,000 nodes/move) plus Colab loss mining.
+    \item \textbf{int8 neural policy LMR:} Pure-Python int8 network (\code{\_init\_policy}, \code{plogits}, \code{porder}, lines 331--361 and 641--708) guides LMR, cutting nodes by $\sim$30\% at equal depth.
+    \item \textbf{Exact 0-wall endgame \& anti-trap guards:} Solves 0-wall endgames via \code{\_rt\_table} / \code{\_rt\_race} (lines 4575--4661) and prevents draws/traps via \code{\_plug\_hold} (lines 4674--4703), \code{\_lock\_guard} / \code{\_op\_gate} (lines 1949--1975, 4709--4723), and \code{\_VISITS} repeat penalties (lines 4787--4796).
+\end{itemize}
+\noindent\textbf{Weaknesses:}
+\begin{itemize}
+    \item \textbf{Incomplete book key \& rigid lines:} \code{\_book\_key} (line 4428) hashes \code{(seat, mp, op, my\_wl, "".join(sorted(toks)))}, omitting opponent wall count and locking fixed lines (e.g., \code{H53} at P0 ply 6); forced detours off-book repeat the same loss.
+    \item \textbf{No P1 defense weights \& aggressive LMR:} Leaf evaluation uses Texel-fitted tables without extra P1 defense weights, and strong policy LMR (\code{POLICY\_GAP1=1.977}, \code{POLICY\_GAP2=3.827}) can prune quiet setup walls off-book.
+    \item \textbf{High extra-time ceiling:} Extra budget reaches \code{0.75\,s} soft / \code{0.80\,s} hard (\code{0.78\,s} slowest on Colab), and \code{\_lock\_guard} spends extra pre-search time when \code{still >= 4} and \code{home <= 2}.
 \end{itemize}
 
 \subsubsection{\code{24125009} (Group 07, Rank 2 --- 1,364 lines)}
+\noindent\textbf{Design and strengths:}
 \begin{itemize}
-    \item \textbf{Design and strengths:} Combines an 81-bit BFS (\code{field}, lines 91--100) with a smart backward shortest-path DAG detector (\code{cuts}, lines 210--324), where bitmasks \code{MV = VA \& VA >> 1 \& NOT8 \& \textasciitilde{}SV} and \code{MH} find walls that cut multiple routes before doing a small local BFS repair. Its evaluation mixes a 75,000-entry TD(0.7) table (\code{TA/TB/TC} in \code{leaf}, lines 556--605) with fast lazy alpha-beta bounds (\code{HB/LB}, \code{HC/LC}) that skip \code{cuts()} when a cutoff is already certain. At the root, a small $354 \to 32$ neural network caches wall features (\code{nn\_wacc}, lines 467--497) in about $30\,\mu$s and adds \code{POL\_K = 4} quiet box/setup walls (\code{policy\_walls}, lines 1128--1155) alongside \code{setup\_walls} (lines 1097--1126). It also uses a fixed node cap in \code{search\_root} (lines 1197--1280; \code{maxT = 0.455\,s} on Colab, steady across CPUs), a 170-entry mirror book (\code{book\_move}, lines 1187--1193), and fence anti-trap scoring (\code{\_camp\_poison}, lines 1034--1084).
-    \item \textbf{Weaknesses:} First, \code{leaf()} (lines 563--568) and \code{search\_root()} (line 1275) have \emph{no exact $2 \times 81 \times 81$ zero-wall endgame solver} at the root when both players have 0 walls. Instead, it adds simple fixed bonuses (\code{RACE + 500 - ds}) and stops at \code{depth >= 10}, which can miss close jump-order wins. Second, its neural value output is turned off (\code{NN\_R = 0}, line 508 comments) because running it in every search node cut speed by $35\%$. Also, its fixed node cap leaves about $0.4\text{--}0.5$\,s of unused time per move.
+    \item \textbf{Bitmask DAG cut detector:} Combines 81-bit BFS (\code{field}, lines 91--100) with backward shortest-path DAG \code{cuts} (lines 210--324), using \code{MV = VA \& VA >> 1 \& NOT8 \& \textasciitilde{}SV} and \code{MH} to spot multi-route cuts before local BFS repair.
+    \item \textbf{75k TD(0.7) table \& lazy bounds:} Mixes \code{TA/TB/TC} tables in \code{leaf} (lines 556--605) with fast bounds (\code{HB/LB}, \code{HC/LC}) to skip \code{cuts()} on clear cutoffs.
+    \item \textbf{Cached root NN \& anti-trap scoring:} A $354 \to 32$ network caches wall features (\code{nn\_wacc}, lines 467--497) in $\sim 30\,\mu$s to add \code{POL\_K = 4} quiet walls (\code{policy\_walls}, lines 1128--1155) alongside \code{setup\_walls} (lines 1097--1126), plus \code{\_camp\_poison} (lines 1034--1084).
+    \item \textbf{Steady node cap \& 170-entry book:} Fixed node limit in \code{search\_root} (lines 1197--1280; \code{maxT = 0.455\,s} on Colab) and mirror \code{book\_move} (lines 1187--1193).
+\end{itemize}
+\noindent\textbf{Weaknesses:}
+\begin{itemize}
+    \item \textbf{No exact 0-wall solver:} \code{leaf()} (lines 563--568) and \code{search\_root()} (line 1275) lack a $2 \times 81 \times 81$ root table, relying on \code{RACE + 500 - ds} and stopping at \code{depth >= 10}, missing close jump-order wins.
+    \item \textbf{Disabled leaf NN \& unused time:} Neural value output (\code{NN\_R = 0}, line 508 comments) is off due to a $35\%$ speed hit, and the fixed node cap leaves $\sim 0.4\text{--}0.5$\,s unused per move.
 \end{itemize}
 
 \subsubsection{\code{24125023} (Atlas V16, Rank 3 --- 789 lines)}
+\noindent\textbf{Design and strengths:}
 \begin{itemize}
-    \item \textbf{Design and strengths:} Uses very clean ideas in under 800 lines: shortest-path witness checks (\code{path\_certificate}, lines 100--122) that skip 85--90\% of unnecessary wall BFS checks; discounted DAG path pressure (\code{route\_pressure}, lines 238--265) with wall conflict scoring (\code{CONFLICTS}, lines 268--348); a 2-ply safety check across all root moves (\code{reply\_floor}, lines 569--602); a data-fitted 17-feature + curved wall + 1-wall \code{exposure} evaluator (\code{evaluate}, lines 547--558); and bit-parallel 6,561-bit endgame solvers (\code{RaceTable} for 0 walls, and \code{LastWall} up to \code{deadline - 0.24\,s} for 1 wall left, lines 409--510).
-    \item \textbf{Weaknesses:} We found three big speed drains inside \code{RouteSearch.choose} (lines 692--773): (1) line 729 runs \code{self.tt, self.root\_replies = \{\}, \{\}}, \emph{deleting the entire transposition table on every single turn}; (2) lines 737--744 run 2-ply \code{reply\_floor} on all $\sim 90$ root moves before iterative deepening even starts; and (3) inner nodes cut down strictly to \code{compact\_actions(s, 9)} / \code{5} and reduce wall search by \code{depth - 2}, with no opening book and no \code{gc.disable()}. Because of this, even with exact 0/1-wall endgames, \code{24125023} searches shallower in the midgame. It lost $0\text{--}2$ to Round 1 \code{24125005}, $0\text{--}6$ to \code{24125005}/\code{Phat\_buffed\_3}/\code{Phat\_v3} locally, and $0\text{--}2$ to \code{Phat\_v3} on Colab.
+    \item \textbf{Witness-filtered DAG \& conflict scoring:} \code{path\_certificate} (lines 100--122) skips 85--90\% of unnecessary wall BFS checks, paired with discounted \code{route\_pressure} (lines 238--265) and \code{CONFLICTS} (lines 268--348).
+    \item \textbf{Root safety \& fitted evaluation:} Runs 2-ply \code{reply\_floor} across root moves (lines 569--602) with a 17-feature + curved-wall + 1-wall \code{exposure} evaluator (\code{evaluate}, lines 547--558).
+    \item \textbf{Exact 0/1-wall endgame solvers:} Bit-parallel 6,561-bit \code{RaceTable} (0 walls) and \code{LastWall} up to \code{deadline - 0.24\,s} (1 wall, lines 409--510).
+\end{itemize}
+\noindent\textbf{Weaknesses:}
+\begin{itemize}
+    \item \textbf{TT wiped every turn:} Line 729 inside \code{RouteSearch.choose} (lines 692--773) executes \code{self.tt, self.root\_replies = \{\}, \{\}}, erasing all search memory each move.
+    \item \textbf{Costly pre-search \& strict pruning:} Lines 737--744 run 2-ply \code{reply\_floor} on all $\sim 90$ root moves before iterative deepening; inner nodes cap at \code{compact\_actions(s, 9)} / \code{5} and reduce walls by \code{depth - 2}, with no book and no \code{gc.disable()}.
+    \item \textbf{Shallow midgame results:} Consequently, it lost $0\text{--}2$ to Round 1 \code{24125005}, $0\text{--}6$ to \code{24125005}, \code{Phat\_buffed\_3}, and \code{Phat\_v3} locally, and $0\text{--}2$ to \code{Phat\_v3} on Colab.
 \end{itemize}
 
 \subsubsection{\code{24125062} (Rank 4 tied --- 3,846 lines)}
+\noindent\textbf{Design and strengths:}
 \begin{itemize}
-    \item \textbf{Design and strengths:} Uses separate Player-0 and Player-1 profiles (\code{\_activate\_side\_profile}, lines 395--419) that switch 4D position tables (\code{\_P0\_CORE\_VAL} vs.\ \code{\_P1\_CORE\_VAL}), \code{WALL\_EMPTY\_PENALTY} ($124$ vs.\ $195$), \code{TEMPO\_BONUS} ($48$ vs.\ $55$), and P1-only barrier and side-control terms (\code{\_get\_row\_barriers}, lines 424--442; \code{evaluate\_state}, lines 1581--1643). It also uses curved wall values (\code{WALL\_INVENTORY\_VALUE}, $(0, 255, 470, \dots, 1560)$, lines 91--103), a 65,536-entry Two-Generation TT with mirror keys \code{sym\_zkey} (lines 140--148), a 1.3\,KB compressed $24 \to 24 \to 1$ Sigma MLP (\code{\_init\_sigma\_policy}, lines 445--458), and a 0-wall DTM table (\code{\_get\_zero\_wall\_tablebase}, line 1778).
-    \item \textbf{Weaknesses:} In \code{choose\_action} (lines 3599--3625), Turns 0--5 are hardcoded straight forward, and P1 Turn 7 only checks two fixed positions (\code{[5,5]} and \code{[5,3]}). Also, its strong P0/P1 split pushes Player 0 to spend walls too fast in long games---a weakness also shown in \code{24125062}'s own report (Table 1: 8--0--2 as P1 vs.\ 1--0--9 as P0 in Tournament 2)---and its \code{0.68--0.78\,s} budget reached \code{0.807\,s} on Colab.
+    \item \textbf{Separate P0/P1 profiles:} \code{\_activate\_side\_profile} (lines 395--419) swaps 4D position tables (\code{\_P0\_CORE\_VAL} vs.\ \code{\_P1\_CORE\_VAL}), \code{WALL\_EMPTY\_PENALTY} ($124$ vs.\ $195$), \code{TEMPO\_BONUS} ($48$ vs.\ $55$), and P1 barrier/side-control terms (\code{\_get\_row\_barriers}, lines 424--442; \code{evaluate\_state}, lines 1581--1643).
+    \item \textbf{Curved walls \& 65k Two-Gen TT:} Uses \code{WALL\_INVENTORY\_VALUE} $(0, 255, 470, \dots, 1560)$ (lines 91--103) and a 65,536-entry Two-Generation TT with mirror keys \code{sym\_zkey} (lines 140--148).
+    \item \textbf{Root Sigma MLP \& 0-wall DTM:} Uses a 1.3\,KB $24 \to 24 \to 1$ policy (\code{\_init\_sigma\_policy}, lines 445--458) and a 0-wall DTM table (\code{\_get\_zero\_wall\_tablebase}, line 1778).
+\end{itemize}
+\noindent\textbf{Weaknesses:}
+\begin{itemize}
+    \item \textbf{Rigid early opening rules:} \code{choose\_action} (lines 3599--3625) hardcodes Turns 0--5 straight forward and restricts P1 Turn 7 to \code{[5,5]} and \code{[5,3]}.
+    \item \textbf{P0 wall overspending \& high clock:} The P0/P1 split makes P0 spend walls too fast in long games (its own report Table 1: 8--0--2 P1 vs.\ 1--0--9 P0 in Tournament 2), and its \code{0.68--0.78\,s} budget hit \code{0.807\,s} on Colab.
 \end{itemize}
 
 \subsubsection{\code{24125015} (\code{v10 Ultimate Hybrid}, Rank 6 --- 1,714 lines)}
+\noindent\textbf{Design and strengths:}
 \begin{itemize}
-    \item \textbf{Design and strengths:} Uses fast $O(1)$ \code{2-XOR} wall toggles (\code{mD \^{}= WM\_D[w]}), mirror Zobrist keys \code{min(zob, zob\_m)}, integer-scaled 16-feature leaf evaluation (\code{evaluate\_int}, lines 347--390), single-wall trap checks \code{potential(KS=1)} with lazy bounds (\code{LZ=9.0}), PVS + Safe LMR (lines 1175--1189), and 6-parameter SPSA weights (\code{AW=0.579, WL=1.281, WS=40.0, K=10, KD=6}). By removing extra wall subsidies at the root (\code{WB=0.0, VD=12.0}) and adding a sideways tie-breaker (\code{side\_i=4000}, line 1383), it stopped losing to P1 flank traps by stepping sideways instead of spending early walls.
-    \item \textbf{Weaknesses:} Uses an approximate zero-wall shortcut inside search (\code{dS <= dO - 3}) instead of an exact $2 \times 81 \times 81$ endgame table (noted as a risk in Section 2.4 of its own report). Its \code{TIME\_HARD=0.80\,s} also hit \code{0.816\,s} on Colab, and it has no opening book after ply 6 center steps (lines 1352--1371).
+    \item \textbf{Fast 2-XOR bitboard \& mirror TT:} Uses $O(1)$ wall toggles (\code{mD \^{}= WM\_D[w]}), mirror Zobrist keys \code{min(zob, zob\_m)}, and integer 16-feature evaluation (\code{evaluate\_int}, lines 347--390).
+    \item \textbf{PVS, Safe LMR \& 6-param SPSA:} Combines single-wall \code{potential(KS=1)} with lazy bounds (\code{LZ=9.0}), Safe LMR (lines 1175--1189), and SPSA-tuned weights (\code{AW=0.579, WL=1.281, WS=40.0, K=10, KD=6}).
+    \item \textbf{Sideways P1 trap defense:} Removing root wall subsidies (\code{WB=0.0, VD=12.0}) and adding \code{side\_i=4000} (line 1383) lets P1 sidestep flank traps without wasting early walls.
+\end{itemize}
+\noindent\textbf{Weaknesses:}
+\begin{itemize}
+    \item \textbf{Approximate 0-wall shortcut:} Relies on \code{dS <= dO - 3} instead of an exact $2 \times 81 \times 81$ endgame table (noted as a risk in Section 2.4 of its report).
+    \item \textbf{Tight clock \& short book:} \code{TIME\_HARD=0.80\,s} reached \code{0.816\,s} on Colab, with no opening book past ply 6 center steps (lines 1352--1371).
 \end{itemize}
 
 \subsection{Why Round 1 \code{24125005.py} Fell Short Against the Top Five}
@@ -336,12 +375,12 @@ All checks use the unmodified instructor \code{arena.py} and tools:
     \item \textbf{Sanity and legality check:} Verified via \code{arena.run\_match} against \code{greedy}, \code{random\_agent}, and \code{wall\_builder} (6/6 wins; 0 timeouts/invalid/errors; $\max t = 0.612$\,s).
     \item \textbf{Off-book benchmark:} Verified via \code{arena.run\_match} starting from 2 random opening moves per game (10 pairs = 20 games per Top-5 opponent, \code{seed = 2026}, \code{max\_turns = 500}, \code{timeout = 1.0\,s}).
     \item \textbf{Local standard-start Before/After:} Verified via \code{arena.run\_match} (\code{timeout=1.0}, \code{max\_turns=500}) over 138 standard-start games (4 versions $\times$ 30 games vs.\ Top-5 + 18 direct H2H games).
-    \item \textbf{Colab 2-vCPU verification:} Executed on \code{Linux-6.6.159+} (\code{Python 3.13.18}, 2 Intel Xeon vCPUs @ 2.20\,GHz, \code{RLIMIT\_AS = 128\,MB}); peak RSS \code{30.00\,MB}, 0 faults across all 36 Colab parity and round-robin games, plus post-fix verification (\code{0} errors, $\max t = 0.6167$\,s).
+    \item \textbf{Colab 2-vCPU verification:} Executed on \code{Linux-6.6.159+} (\code{Python 3.13.18}, 2 Xeon vCPUs @ 2.20\,GHz, \code{RLIMIT\_AS = 128\,MB}); peak RSS \code{30.00\,MB}, 0 faults across 36 Colab games, plus post-fix checks (\code{0} errors, $\max t = 0.6167$\,s).
 \end{itemize}
 
 \section{Statement on AI Tools and Third-Party Code}
 \begin{itemize}
-    \item AI coding assistants (Claude Code, Gemini / Antigravity) helped refactor the bitboard engine, write SPSA tuning and multi-speed book mining scripts, run Colab/local tests, and draft/edit this report under our team's direct review and supervision.
+    \item AI coding assistants (Claude Code, Gemini / Antigravity) helped refactor the bitboard engine, write SPSA and book-mining scripts, run tests, and draft this report under our team's supervision.
     \item All submitted code in \code{24125005.py} uses only the Python 3.9+ standard library and contains no copied source code from classmate submissions; ideas inspired by classmate reports are explained and credited in Sections 1 and 4.
 \end{itemize}
 
